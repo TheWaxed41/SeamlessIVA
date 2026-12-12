@@ -81,6 +81,7 @@ namespace SeamlessIVA.Core
             sh.LeafBack = (s = get("leafBack")) != null ? bool.Parse(s.Trim()) : c.IvaMeshes.Count == 0;
             sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
             if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
+            if ((s = get("plainAt")) != null) sh.PlainAt = DoorShape.ParseV2(s);
 
             var iv = c.IvaShape;
             iv.Center = sh.Center;

@@ -1,4 +1,4 @@
-# SeamlessIVA 0.2.2
+# SeamlessIVA 0.2.3
 
 An add-on for **FreeIVA**: the hatches painted on crewed parts become working doors you can open, see through and
 see into. (Coming next: walking in and out through them without the jump between IVA and EVA.)
@@ -10,11 +10,20 @@ Copy the `SeamlessIVA` folder into `GameData`. KSP 1.12.5. Needs **FreeIVA** and
 
 ## Doors
 
-Parts with a door (this version): the **Mk1 Command Pod** and the **Mk1-3 Command Pod**. More crewed parts follow.
+Parts with a door (this version):
+
+- Command pods: **Mk1 Command Pod**, **Mk1-3 Command Pod**, **Mk1 Lander Can**, **Mk2 Lander Can** (and its old
+  model), **PPD-12 Cupola**
+- Cockpits: **Mk1 Cockpit**, **Mk2 Cockpit**, **Mk2 Inline Cockpit** (both sides), **Mk3 Cockpit** (both sides)
+- Cabins: **PPD-10 Hitchhiker**, **Mk2 Crew Cabin**, **Mk3 Passenger Module** (top and bottom), **Mobile Processing
+  Lab** (both sides)
+
+Not yet: the Mk1 Inline Cockpit (no hatch is drawn on it) and the Mk1 Crew Cabin (no side hatch). Making History
+parts follow.
 
 The door is the hatch already drawn on the part, cut out of its model when the game loads (nothing of KSP's is
 copied or changed on disk). It swings open on a hinge with a frame round the opening, and the inside of the hatch
-swings with it.
+swings with it (or, where FreeIVA has its own hatch just inside, that hatch opens with the door).
 
 - **Part menu**: Open hatch / Close hatch (in flight and in the editor).
 - **Action groups**: Toggle / Open / Close hatch.

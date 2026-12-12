@@ -157,6 +157,23 @@ namespace SeamlessIVA.Core
                         new PolyVert { Bary = new V3(0, 1, 0), U = uu[b], V = vv[b], W = ww[b] },
                         new PolyVert { Bary = new V3(0, 0, 1), U = uu[c], V = vv[c], W = ww[c] },
                     };
+                    if (Math.Abs(Area(poly)) < 1e-9)
+                    {
+                        // side-on to the door (the side of a ridge or a handle): it has no area to clip, so it goes
+                        // whole with the door if its middle is inside the outline
+                        var mid = new V2((uu[a] + uu[b] + uu[c]) / 3, (vv[a] + vv[b] + vv[c]) / 3);
+                        if (Inside(outline, mid))
+                        {
+                            candidates.Add(new[] { a, b, c, s });
+                            cut++;
+                            Emit(leaf, mesh, a, b, c, poly, s, reuse: false);
+                        }
+                        else
+                        {
+                            hull.Submeshes[s].Add(a); hull.Submeshes[s].Add(b); hull.Submeshes[s].Add(c);
+                        }
+                        continue;
+                    }
                     var outside = new List<List<PolyVert>>();
                     var rest = poly;
                     for (int e = 0; e < outline.Count && rest.Count >= 3; e++)
@@ -260,6 +277,7 @@ namespace SeamlessIVA.Core
                 V2 toward = centre - hm;
                 double len = toward.Length;
                 V2 q = len > 0.06 ? hm + toward * (0.04 / len) : centre;
+                if (shape.PlainAt.HasValue) q = shape.PlainAt.Value;
                 if (Sample(q.X, q.Y, out _, out int[] ptri, out V3 pbary))
                 {
                     plainSubmesh = ptri[3];

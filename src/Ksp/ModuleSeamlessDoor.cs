@@ -36,6 +36,11 @@ namespace SeamlessIVA
         /// space): interiors drawn from outside are clipped to it.</summary>
         internal ConvexBound Bound;
         DoorSounds sounds;
+        // FreeIVA's hatch inside this door, opened and closed with it
+        InternalModule linkedHatch;
+        InternalModel linkedFor;
+        bool linkedOpen, linkFailed;
+        float linkCheck;
 
         /// <summary>A door leaf's pivot and the local axis it turns about.</summary>
         class Swing
@@ -355,6 +360,28 @@ namespace SeamlessIVA
                 }
             }
             Pose();
+            if (HighLogic.LoadedSceneIsFlight && FreeIvaPatches.Installed && !linkFailed) SyncHatch();
+        }
+
+        void SyncHatch()
+        {
+            if (part.internalModel != linkedFor)
+            {
+                linkCheck -= Time.deltaTime;
+                if (linkCheck > 0) return;
+                linkCheck = 1f;
+                linkedFor = part.internalModel;
+                linkedHatch = null;
+                try { linkedHatch = FreeIvaPatches.FindHatch(part, Config.AirlockName); }
+                catch (Exception e) { linkFailed = true; Log.Error("FreeIVA hatch lookup: " + e.Message); return; }
+                linkedOpen = !Motion.WantOpen; // sync it now
+            }
+            if (linkedHatch == null || linkedOpen == Motion.WantOpen) return;
+            // the inside hatch starts opening with the door and closes once the door is nearly shut
+            if (!Motion.WantOpen && Motion.Position > 0.15) return;
+            linkedOpen = Motion.WantOpen;
+            try { FreeIvaPatches.SetHatchOpen(linkedHatch, linkedOpen); }
+            catch (Exception e) { linkFailed = true; Log.Error("FreeIVA hatch: " + e.Message); }
         }
 
         void Pose()

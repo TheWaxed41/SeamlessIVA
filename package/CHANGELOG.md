@@ -1,5 +1,14 @@
 # SeamlessIVA changelog
 
+## 0.2.3
+
+- Doors on 13 more crewed parts: the PPD-12 Cupola, PPD-10 Hitchhiker, Mk1 Lander Can, both Mk2 Lander Cans (the
+  current model and the old one), Mk1 Cockpit, Mk2 Cockpit, Mk2 Inline Cockpit (both sides), Mk3 Cockpit (both
+  sides), Mk2 Crew Cabin, Mk3 Passenger Module (both hatches) and Mobile Processing Lab (both sides).
+- Where FreeIVA has a hatch of its own just inside the door, it opens and closes with the door, and the door's
+  frame reaches back to it.
+- Raised details on a hatch (handles, ridges) go with the door whole: their sides were left in the doorway.
+
 ## 0.2.2
 
 - Doors now turn about their own edge: the hinge was set up to 17 cm outside the hull on curved pods, so the open

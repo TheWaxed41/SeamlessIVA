@@ -41,8 +41,11 @@ namespace SeamlessIVA.Core
         /// <summary>Longest frame segment, so the frame follows a curved hull.</summary>
         public double Segment = 0.03;
         /// <summary>Texture coordinate used for the made-up faces (frame, back, edge); null = sampled from the
-        /// hull at the door's centre.</summary>
+        /// hull at PlainAt.</summary>
         public V2? PlainUv;
+        /// <summary>Door-plane point (u, v) whose look the made-up faces take; null = 4 cm in from the hinge's
+        /// middle.</summary>
+        public V2? PlainAt;
 
         public V3 N => Normal.Normalized(new V3(0, 0, -1));
 

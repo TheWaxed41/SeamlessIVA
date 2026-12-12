@@ -32,6 +32,7 @@ namespace SeamlessIVA.Tests
             ConfigTests();
             DeepCurveCut();
             IslandCut();
+            SideOnFaces();
             ShellNearHullOnly();
             BoundTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
@@ -108,6 +109,37 @@ namespace SeamlessIVA.Tests
             shape.LeafBack = false;
             var nb = HullCutter.Cut(m, Affine.Identity, shape, CutFacing.Outward);
             Near(Area3(r.Leaf) - Area3(nb.Leaf), 0.49 + 0.01, 1e-6, "no back face when LeafBack is off");
+        }
+
+        static void SideOnFaces()
+        {
+            // a ridge's side standing straight out of the hull (edge-on to the door, so it has no area in the door's
+            // plane): inside the outline it goes with the door, outside it stays with the hull
+            var hull = Grid(2, 10);
+            var m = Merge(hull, Wall(0.1, 0.03));
+            m = Merge(m, Wall(0.6, 0.03));
+            var r = HullCutter.Cut(m, Affine.Identity, Square(0.35), CutFacing.Outward);
+            Check(r.Ok, "side-on cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            Check(r.Residue == 0, "nothing side-on left in the hole (" + r.Residue + ")");
+            int wallStart = hull.VertexCount, inHull = 0;
+            var tris = r.Hull.Submeshes[0];
+            for (int i = 0; i + 2 < tris.Count; i += 3)
+                if (tris[i] >= wallStart && tris[i] < wallStart + 8 && tris[i + 1] >= wallStart && tris[i + 1] < wallStart + 8) inHull++;
+            Check(inHull == 2, "the wall outside the outline stays with the hull (" + inHull + " triangles)");
+        }
+
+        // a 0.2 m wide wall at y, in the x-z plane, from the hull (z = 0) out to z = -height
+        static MeshData Wall(double y, double height)
+        {
+            var m = new MeshData { Normals = new List<V3>(), Uv = new List<V2>(), Tangents = new List<V4>() };
+            m.Submeshes.Add(new List<int>());
+            foreach (var p in new[] { new V3(-0.1, y, 0), new V3(0.1, y, 0), new V3(-0.1, y, -height), new V3(0.1, y, -height) })
+            {
+                m.Positions.Add(p); m.Normals.Add(new V3(0, 1, 0)); m.Uv.Add(new V2(p.X, p.Y)); m.Tangents.Add(new V4(1, 0, 0, 1));
+            }
+            m.Submeshes[0].AddRange(new[] { 0, 1, 2, 1, 3, 2 });
+            return m;
         }
 
         static void ShellNearHullOnly()
