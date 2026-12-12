@@ -1,0 +1,125 @@
+"""Blender side of tools/doorpreview.py: the stock model with its hull meshes swapped for the cut pieces."""
+import json
+import math
+import sys
+
+import bpy
+import mathutils
+
+
+def u2b(v):
+    return mathutils.Vector((v[0], v[2], v[1]))
+
+
+def main():
+    spec = json.load(open(sys.argv[sys.argv.index("--") + 1]))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.preferences.addon_enable(module="io_object_mu")
+    files = [(spec["model"], False)] + ([(spec["iva"], True)] if spec["iva"] else [])
+    originals = {}
+    for path, iva in files:
+        before = set(bpy.data.objects)
+        bpy.ops.import_object.ksp_mu(filepath=path)
+        new = [o for o in bpy.data.objects if o not in before]
+        for ob in new:
+            if ob.parent is None:
+                ob.location = (0, 0, 0)
+                ob.rotation_mode = "QUATERNION"
+                ob.rotation_quaternion = (0, 0, 0.70710678, -0.70710678) if iva else (1, 0, 0, 0)
+            base = ob.name.split(".")[0].split("\u2227")[0]  # the importer appends "∧" to object names
+            if base in spec["hide"] and ob.type == "MESH":
+                originals[(base, iva)] = ob
+                ob.hide_render = True
+            low = ob.name.lower()
+            if ob.type == "MESH" and (("col" in low and "color" not in low) or "mask" in low):
+                ob.hide_render = True
+            if iva and spec.get("hideIvaProps") and ob.type == "MESH" and base not in spec["hide"]:
+                ob.hide_render = True
+    bpy.context.view_layer.update()
+
+    result = json.load(open(spec["result"])) if spec["result"] else {"pieces": []}
+    for piece in result["pieces"]:
+        base = piece["name"].rsplit("_", 1)[0]
+        src = originals.get((base, piece["iva"]))
+        mesh = bpy.data.meshes.new(piece["name"])
+        verts = [u2b(v) for v in piece["verts"]]
+        faces, mats = [], []
+        for s, tris in enumerate(piece["submeshes"]):
+            for i in range(0, len(tris) - 2, 3):
+                # Unity -> Blender swaps y and z, which mirrors: reverse the winding to keep the front face
+                faces.append((tris[i], tris[i + 2], tris[i + 1]))
+                mats.append(s)
+        mesh.from_pydata(verts, [], faces)
+        if piece["uv"]:
+            layer = mesh.uv_layers.new(name="UVMap").data
+            for poly in mesh.polygons:
+                for li in poly.loop_indices:
+                    layer[li].uv = piece["uv"][mesh.loops[li].vertex_index]
+        if src is not None:
+            for m in src.data.materials:
+                mesh.materials.append(m)
+            for poly, mi in zip(mesh.polygons, mats):
+                poly.material_index = min(mi, len(mesh.materials) - 1) if mesh.materials else 0
+        ob = bpy.data.objects.new(piece["name"], mesh)
+        bpy.context.scene.collection.objects.link(ob)
+        if piece["name"].endswith("_frame"):
+            m = bpy.data.materials.new("frameTint")
+            m.diffuse_color = (0.9, 0.5, 0.1, 1)
+            ob.data.materials.clear()
+            ob.data.materials.append(m)
+
+    for m in bpy.data.materials:
+        m.use_backface_culling = True
+  # as in KSP: single-sided surfaces
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL" if spec.get("solid") else "TEXTURE"
+    scene.display.shading.show_cavity = True
+    scene.display.shading.show_backface_culling = True
+    scene.render.resolution_x = scene.render.resolution_y = 800
+    cam_data = bpy.data.cameras.new("cam")
+    cam_data.angle = math.radians(spec["fov"])
+    cam_data.clip_start = 0.01
+    cam = bpy.data.objects.new("cam", cam_data)
+    scene.collection.objects.link(cam)
+    eye, at, up = u2b(spec["eye"]), u2b(spec["at"]), u2b(spec["up"])
+    fwd = (at - eye).normalized()
+    right = fwd.cross(up).normalized()
+    up = right.cross(fwd).normalized()
+    cam.location = eye
+    cam.rotation_euler = mathutils.Matrix((right, up, -fwd)).transposed().to_euler()
+    scene.camera = cam
+    if spec.get("ortho"):
+        cam_data.type = "ORTHO"
+        cam_data.ortho_scale = spec["ortho"]
+    grid = spec.get("grid")
+    if grid:
+        gm = bpy.data.materials.new("grid")
+        gm.diffuse_color = (0, 0.6, 1, 1)
+        c, r, u = u2b(grid["center"]), u2b(grid["right"]), u2b(grid["up"])
+        n = int(grid["extent"] / grid["spacing"])
+        L = 2 * n * grid["spacing"]
+        for i in range(-n, n + 1):
+            for axis, other in ((r, u), (u, r)):
+                p = c + axis * (i * grid["spacing"]) - fwd * 0.4
+                bpy.ops.mesh.primitive_cylinder_add(radius=0.0012 if i else 0.0025, depth=L, location=p,
+                                                    rotation=other.to_track_quat("Z", "Y").to_euler())
+                bpy.context.object.data.materials.append(gm)
+    marks = spec.get("marks") or []
+    if marks:
+        mm = bpy.data.materials.new("marks")
+        mm.diffuse_color = (1, 0.1, 0.1, 1)
+        for i, p in enumerate(marks):
+            a, b = u2b(p), u2b(marks[(i + 1) % len(marks)])
+            mid, d = (a + b) / 2 - fwd * 0.4, (b - a)
+            if d.length < 1e-6:
+                continue
+            bpy.ops.mesh.primitive_cylinder_add(radius=0.002, depth=d.length, location=mid,
+                                                rotation=d.to_track_quat("Z", "Y").to_euler())
+            bpy.context.object.data.materials.append(mm)
+    scene.render.filepath = spec["out"]
+    bpy.ops.render.render(write_still=True)
+
+
+main()

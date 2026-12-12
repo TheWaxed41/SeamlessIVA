@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace SeamlessIVA.Core
+{
+    /// <summary>
+    /// One door's settings as written in a ModuleSeamlessDoor config node. Read by the game and by the preview tool,
+    /// so both cut the same door.
+    /// </summary>
+    public class DoorConfig
+    {
+        public string DoorName = "door";
+        /// <summary>Airlock transform (part model) this door belongs to; FreeIVA hatches and EVA use it.</summary>
+        public string AirlockName = "";
+        /// <summary>Hull mesh transforms (part model) to cut.</summary>
+        public List<string> Meshes = new List<string>();
+        /// <summary>Expected vertex counts of those meshes (stock models); another model (a replacement part
+        /// model) leaves the door off. Empty = no check.</summary>
+        public List<int> MeshVertices = new List<int>();
+        /// <summary>IVA shell transforms (internal model) to cut the same door into, and the INTERNAL's name they
+        /// are expected in.</summary>
+        public List<string> IvaMeshes = new List<string>();
+        public string IvaInternal = "";
+        public DoorShape Shape = new DoorShape();
+        /// <summary>Shape settings for the IVA shell cut (same outline and hinge; own depths).</summary>
+        public DoorShape IvaShape = new DoorShape();
+        public double OpenAngle = 100, OpenSeconds = 1.5;
+
+        public static DoorConfig Read(Func<string, string> get)
+        {
+            var c = new DoorConfig();
+            string s;
+            if ((s = get("doorName")) != null) c.DoorName = s.Trim();
+            if ((s = get("airlockName")) != null) c.AirlockName = s.Trim();
+            if ((s = get("meshes")) != null) c.Meshes = List(s);
+            if ((s = get("meshVertices")) != null)
+                foreach (var v in List(s)) c.MeshVertices.Add(int.Parse(v, CultureInfo.InvariantCulture));
+            if ((s = get("ivaMeshes")) != null) c.IvaMeshes = List(s);
+            if ((s = get("ivaInternal")) != null) c.IvaInternal = s.Trim();
+            c.OpenAngle = Num(get, "openAngle", c.OpenAngle);
+            c.OpenSeconds = Num(get, "openTime", c.OpenSeconds);
+
+            var sh = c.Shape;
+            sh.Center = V3.Parse(Required(get, "center"));
+            sh.Normal = V3.Parse(Required(get, "normal"));
+            if ((s = get("up")) != null) sh.Up = V3.Parse(s);
+
+            if ((s = get("outline")) != null)
+            {
+                sh.Outline = DoorShape.ParseOutline(s);
+            }
+            else
+            {
+                // a rounded trapezoid: width (or bottomWidth/topWidth), height, corner, offset (u, v of its middle)
+                double width = Num(get, "width", 0.6);
+                double bottom = Num(get, "bottomWidth", width), top = Num(get, "topWidth", width);
+                double height = Num(get, "height", 0.8);
+                double corner = Num(get, "corner", 0.05);
+                V2 offset = (s = get("offset")) != null ? DoorShape.ParseV2(s) : new V2(0, 0);
+                sh.Outline = DoorShape.RoundedTrapezoid(offset.X, offset.Y, bottom, top, height, corner, 5);
+            }
+
+            string hinge = (get("hinge") ?? "left").Trim().ToLowerInvariant();
+            if (hinge == "line")
+            {
+                sh.HingeA = DoorShape.ParseV2(Required(get, "hingeA"));
+                sh.HingeB = DoorShape.ParseV2(Required(get, "hingeB"));
+            }
+            else
+            {
+                HingeOnSide(sh.Outline, hinge, out sh.HingeA, out sh.HingeB);
+            }
+            sh.DepthOut = Num(get, "depthOut", sh.DepthOut);
+            sh.DepthIn = Num(get, "depthIn", sh.DepthIn);
+            sh.MinFacing = Num(get, "minFacing", sh.MinFacing);
+            sh.LeafThickness = Num(get, "leafThickness", sh.LeafThickness);
+            sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
+            if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
+
+            var iv = c.IvaShape;
+            iv.Center = sh.Center;
+            iv.Normal = sh.Normal;
+            iv.Up = sh.Up;
+            iv.Outline = sh.Outline;
+            iv.HingeA = sh.HingeA;
+            iv.HingeB = sh.HingeB;
+            iv.DepthOut = Num(get, "ivaDepthOut", 0.1);
+            iv.DepthIn = Num(get, "ivaDepthIn", 0.3);
+            iv.MinFacing = Num(get, "ivaMinFacing", sh.MinFacing);
+            iv.LeafThickness = Num(get, "ivaLeafThickness", 0);
+            iv.JambDepth = Num(get, "ivaJambDepth", 0);
+            if ((s = get("ivaPlainUv")) != null) iv.PlainUv = DoorShape.ParseV2(s);
+            return c;
+        }
+
+        /// <summary>Hinge on a side of the outline ("left", "right", "top", "bottom"), following a slanted side:
+        /// the outline's extreme points a quarter of the way in from each end of that side.</summary>
+        public static void HingeOnSide(List<V2> outline, string side, out V2 a, out V2 b)
+        {
+            double minU = double.MaxValue, maxU = double.MinValue, minV = double.MaxValue, maxV = double.MinValue;
+            foreach (var p in outline)
+            {
+                minU = Math.Min(minU, p.X); maxU = Math.Max(maxU, p.X);
+                minV = Math.Min(minV, p.Y); maxV = Math.Max(maxV, p.Y);
+            }
+            switch (side)
+            {
+                case "left":
+                case "right":
+                {
+                    double v0 = minV + (maxV - minV) * 0.25, v1 = maxV - (maxV - minV) * 0.25;
+                    Span(outline, v0, false, out double l0, out double r0);
+                    Span(outline, v1, false, out double l1, out double r1);
+                    double u0 = side == "left" ? l0 : r0, u1 = side == "left" ? l1 : r1;
+                    // extend the line through those two points to the outline's full height
+                    double du = (u1 - u0) / (v1 - v0);
+                    a = new V2(u0 + du * (minV - v0), minV);
+                    b = new V2(u0 + du * (maxV - v0), maxV);
+                    return;
+                }
+                case "top":
+                case "bottom":
+                {
+                    double u0 = minU + (maxU - minU) * 0.25, u1 = maxU - (maxU - minU) * 0.25;
+                    Span(outline, u0, true, out double lo0, out double hi0);
+                    Span(outline, u1, true, out double lo1, out double hi1);
+                    double v0 = side == "bottom" ? lo0 : hi0, v1 = side == "bottom" ? lo1 : hi1;
+                    double dv = (v1 - v0) / (u1 - u0);
+                    a = new V2(minU, v0 + dv * (minU - u0));
+                    b = new V2(maxU, v0 + dv * (maxU - u0));
+                    return;
+                }
+                default:
+                    throw new FormatException("hinge must be left, right, top, bottom or line: '" + side + "'");
+            }
+        }
+
+        /// <summary>Where a horizontal line v = at (or vertical u = at) crosses the convex outline.</summary>
+        static void Span(List<V2> outline, double at, bool vertical, out double lo, out double hi)
+        {
+            lo = double.MaxValue;
+            hi = double.MinValue;
+            int n = outline.Count;
+            for (int i = 0; i < n; i++)
+            {
+                V2 p = outline[i], q = outline[(i + 1) % n];
+                double pa = vertical ? p.X : p.Y, qa = vertical ? q.X : q.Y;
+                double pb = vertical ? p.Y : p.X, qb = vertical ? q.Y : q.X;
+                if ((pa - at) * (qa - at) > 0 || pa == qa) continue;
+                double x = pb + (qb - pb) * (at - pa) / (qa - pa);
+                lo = Math.Min(lo, x);
+                hi = Math.Max(hi, x);
+            }
+            if (lo > hi) lo = hi = 0;
+        }
+
+        static string Required(Func<string, string> get, string key)
+        {
+            var s = get(key);
+            if (s == null) throw new FormatException("missing " + key);
+            return s;
+        }
+
+        static double Num(Func<string, string> get, string key, double fallback)
+        {
+            var s = get(key);
+            return s == null ? fallback : double.Parse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+
+        static List<string> List(string s)
+        {
+            var r = new List<string>();
+            foreach (var p in s.Split(',')) if (p.Trim().Length > 0) r.Add(p.Trim());
+            return r;
+        }
+    }
+}

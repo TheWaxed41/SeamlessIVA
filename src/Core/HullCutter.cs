@@ -1,0 +1,430 @@
+using System;
+using System.Collections.Generic;
+
+namespace SeamlessIVA.Core
+{
+    /// <summary>What <see cref="HullCutter.Cut"/> made. Meshes and points are in the source mesh's own coordinates.</summary>
+    public class CutResult
+    {
+        /// <summary>The surface with the door cut out.</summary>
+        public MeshData Hull;
+        /// <summary>The door: the cut-out surface, plus a back face and an edge when the shape has a thickness.</summary>
+        public MeshData Leaf;
+        /// <summary>The frame lining the hole (null when the shape has no frame depth).</summary>
+        public MeshData Jamb;
+        /// <summary>A point on the hinge line and its direction, signed so a positive angle (Unity's
+        /// Quaternion.AngleAxis) swings the door outwards.</summary>
+        public V3 HingePoint, HingeAxis;
+        /// <summary>The hinge line in part coordinates (unsigned direction), to give a second cut the same hinge.</summary>
+        public V3 HingePartA, HingePartB;
+        /// <summary>Material slot the made-up faces use.</summary>
+        public int PlainSubmesh;
+        public int TrianglesCut, LeafTriangles;
+        /// <summary>Height of the surface above the door plane at the outline's middle (should be near 0).</summary>
+        public double CenterW;
+        /// <summary>Set when the cut could not be made; the other fields are then null.</summary>
+        public string Problem;
+        public bool Ok => Problem == null;
+    }
+
+    /// <summary>
+    /// Cuts a door out of a triangle mesh: triangles near the door plane are clipped against the door's outline
+    /// (projected along the door normal); the pieces inside become the door leaf, the rest stay in the hull.
+    /// Vertex channels are interpolated, so the closed door looks exactly like the uncut surface.
+    /// </summary>
+    public static class HullCutter
+    {
+        struct PolyVert
+        {
+            public V3 Bary; // weights of the source triangle's three vertices
+            public double U, V, W;
+        }
+
+        /// <param name="hingeOverrideA">With <paramref name="hingeOverrideB"/>: use this hinge line (part coordinates)
+        /// instead of the shape's, so the inside of a door turns about the same line as the outside.</param>
+        public static CutResult Cut(MeshData mesh, Affine meshToPart, DoorShape shape, CutFacing facing,
+                                    V3? hingeOverrideA = null, V3? hingeOverrideB = null)
+        {
+            var result = new CutResult();
+            var outline = shape.ConvexCcwOutline(out string problem);
+            if (outline == null)
+            {
+                result.Problem = problem;
+                return result;
+            }
+
+            bool mirrored = meshToPart.Determinant < 0;
+            V3 faceDir = facing == CutFacing.Outward ? shape.N : -shape.N;
+            int nv = mesh.VertexCount;
+            var uu = new double[nv];
+            var vv = new double[nv];
+            var ww = new double[nv];
+            var partPos = new V3[nv];
+            for (int i = 0; i < nv; i++)
+            {
+                partPos[i] = meshToPart.Point(mesh.Positions[i]);
+                shape.ToDoor(partPos[i], out uu[i], out vv[i], out ww[i]);
+            }
+
+            double minU = double.MaxValue, maxU = double.MinValue, minV = double.MaxValue, maxV = double.MinValue;
+            foreach (var p in outline)
+            {
+                minU = Math.Min(minU, p.X); maxU = Math.Max(maxU, p.X);
+                minV = Math.Min(minV, p.Y); maxV = Math.Max(maxV, p.Y);
+            }
+
+            var hull = mesh.Clone();
+            foreach (var s in hull.Submeshes) s.Clear();
+            var leaf = mesh.EmptyLike();
+            var candidates = new List<int[]>(); // a, b, c, submesh: surfaces the door's points are sampled from
+            int cut = 0;
+
+            for (int s = 0; s < mesh.Submeshes.Count; s++)
+            {
+                var tris = mesh.Submeshes[s];
+                for (int t = 0; t + 2 < tris.Count; t += 3)
+                {
+                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                    if (!IsCandidate(a, b, c))
+                    {
+                        hull.Submeshes[s].Add(a); hull.Submeshes[s].Add(b); hull.Submeshes[s].Add(c);
+                        continue;
+                    }
+                    candidates.Add(new[] { a, b, c, s });
+
+                    var poly = new List<PolyVert>
+                    {
+                        new PolyVert { Bary = new V3(1, 0, 0), U = uu[a], V = vv[a], W = ww[a] },
+                        new PolyVert { Bary = new V3(0, 1, 0), U = uu[b], V = vv[b], W = ww[b] },
+                        new PolyVert { Bary = new V3(0, 0, 1), U = uu[c], V = vv[c], W = ww[c] },
+                    };
+                    var outside = new List<List<PolyVert>>();
+                    var rest = poly;
+                    for (int e = 0; e < outline.Count && rest.Count >= 3; e++)
+                    {
+                        V2 p0 = outline[e], p1 = outline[(e + 1) % outline.Count];
+                        var o = Clip(rest, p0, p1, keepLeft: false);
+                        if (o.Count >= 3 && Area(o) > 1e-12) outside.Add(o);
+                        rest = Clip(rest, p0, p1, keepLeft: true);
+                    }
+                    bool hasInside = rest.Count >= 3 && Area(rest) > 1e-12;
+                    if (!hasInside)
+                    {
+                        hull.Submeshes[s].Add(a); hull.Submeshes[s].Add(b); hull.Submeshes[s].Add(c);
+                        continue;
+                    }
+                    cut++;
+                    foreach (var o in outside) Emit(hull, mesh, a, b, c, o, s, reuse: true);
+                    Emit(leaf, mesh, a, b, c, rest, s, reuse: false);
+                }
+            }
+
+            if (cut == 0)
+            {
+                result.Problem = "no surface found inside the door outline";
+                return result;
+            }
+
+            bool IsCandidate(int a, int b, int c)
+            {
+                double wMin = Math.Min(ww[a], Math.Min(ww[b], ww[c])), wMax = Math.Max(ww[a], Math.Max(ww[b], ww[c]));
+                if (wMax < -shape.DepthIn || wMin > shape.DepthOut) return false;
+                if (Math.Max(uu[a], Math.Max(uu[b], uu[c])) < minU || Math.Min(uu[a], Math.Min(uu[b], uu[c])) > maxU) return false;
+                if (Math.Max(vv[a], Math.Max(vv[b], vv[c])) < minV || Math.Min(vv[a], Math.Min(vv[b], vv[c])) > maxV) return false;
+                var n = V3.Cross(partPos[b] - partPos[a], partPos[c] - partPos[a]);
+                if (mirrored) n = -n;
+                double len = n.Length;
+                if (len < 1e-14) return false;
+                return V3.Dot(n * (1 / len), faceDir) >= shape.MinFacing;
+            }
+
+            // ---- sampling the surface (w and texture) at a door-plane point ----
+            bool Sample(double u, double v, out double w, out int[] tri, out V3 bary)
+            {
+                w = double.NaN;
+                tri = null;
+                bary = default(V3);
+                double best = double.MinValue;
+                foreach (var cnd in candidates)
+                {
+                    int a = cnd[0], b = cnd[1], c = cnd[2];
+                    var n = V3.Cross(partPos[b] - partPos[a], partPos[c] - partPos[a]);
+                    if (mirrored) n = -n;
+                    if (V3.Dot(n, faceDir) <= 0) continue;
+                    if (!Barycentric(new V2(u, v), new V2(uu[a], vv[a]), new V2(uu[b], vv[b]), new V2(uu[c], vv[c]), out V3 bc))
+                        continue;
+                    double wi = ww[a] * bc.X + ww[b] * bc.Y + ww[c] * bc.Z;
+                    double score = facing == CutFacing.Outward ? wi : -wi; // the outermost hull / innermost shell
+                    if (score > best)
+                    {
+                        best = score;
+                        w = wi;
+                        tri = cnd;
+                        bary = bc;
+                    }
+                }
+                return tri != null;
+            }
+
+            V2 centre = shape.OutlineCentroid;
+            V2 plainUv = new V2(0.5, 0.5);
+            int plainSubmesh = 0;
+            result.CenterW = double.NaN;
+            if (Sample(centre.X, centre.Y, out double centreW, out int[] ctri, out V3 cbary))
+            {
+                result.CenterW = centreW;
+                plainSubmesh = ctri[3];
+                if (mesh.Uv != null)
+                    plainUv = mesh.Uv[ctri[0]] * cbary.X + mesh.Uv[ctri[1]] * cbary.Y + mesh.Uv[ctri[2]] * cbary.Z;
+            }
+            else if (candidates.Count > 0)
+            {
+                plainSubmesh = candidates[0][3];
+            }
+            if (shape.PlainUv.HasValue) plainUv = shape.PlainUv.Value;
+
+            // ---- the outline, subdivided, at the surface's height ----
+            var ring = new List<V2>();
+            for (int e = 0; e < outline.Count; e++)
+            {
+                V2 p0 = outline[e], p1 = outline[(e + 1) % outline.Count];
+                int steps = Math.Max(1, (int)Math.Ceiling((p1 - p0).Length / Math.Max(0.005, shape.Segment)));
+                for (int k = 0; k < steps; k++) ring.Add(p0 + (p1 - p0) * ((double)k / steps));
+            }
+            var ringW = new double[ring.Count];
+            for (int k = 0; k < ring.Count; k++)
+            {
+                // a hair inside the outline, so the point falls on the cut surface
+                var toward = centre - ring[k];
+                double len = toward.Length;
+                var q = len > 1e-9 ? ring[k] + toward * (0.001 / len) : ring[k];
+                ringW[k] = Sample(q.X, q.Y, out double w, out _, out _) ? w : double.NaN;
+            }
+            FillGaps(ringW);
+
+            Affine partToMesh = meshToPart.Inverse();
+            V3 N = shape.N, R = shape.R, U = shape.U;
+            double outSign = facing == CutFacing.Outward ? 1 : -1; // "away from the cabin" along N, as seen by this surface
+            int ringN = ring.Count;
+
+            V3 InwardAt(int k)
+            {
+                V2 d = ring[(k + 1) % ringN] - ring[(k + ringN - 1) % ringN];
+                // counter-clockwise outline: the hole's middle is on the left of the direction of travel
+                return (R * (-d.Y) + U * d.X).Normalized(N);
+            }
+
+            void Quad(MeshData m, int sub, V3 p0, V3 p1, V3 p2, V3 p3, V3 n0, V3 n1, V3 want)
+            {
+                // p0-p1 one edge, p3-p2 the other; normals n0 at p0/p3, n1 at p1/p2 (part space)
+                var tan = (p1 - p0).Normalized(R);
+                int i0 = m.AddPlain(partToMesh.Point(p0), partToMesh.Normal(n0).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
+                int i1 = m.AddPlain(partToMesh.Point(p1), partToMesh.Normal(n1).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
+                int i2 = m.AddPlain(partToMesh.Point(p2), partToMesh.Normal(n1).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
+                int i3 = m.AddPlain(partToMesh.Point(p3), partToMesh.Normal(n0).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
+                AddTri(m, sub, i0, i1, i2, p0, p1, p2, want);
+                AddTri(m, sub, i0, i2, i3, p0, p2, p3, want);
+            }
+
+            void AddTri(MeshData m, int sub, int i0, int i1, int i2, V3 p0, V3 p1, V3 p2, V3 want)
+            {
+                var n = V3.Cross(p1 - p0, p2 - p0);
+                bool flip = V3.Dot(n, want) < 0;
+                if (mirrored) flip = !flip;
+                var list = m.Submeshes[sub];
+                if (flip) { list.Add(i0); list.Add(i2); list.Add(i1); }
+                else { list.Add(i0); list.Add(i1); list.Add(i2); }
+            }
+
+            // ---- frame lining the hole ----
+            MeshData jamb = null;
+            if (shape.JambDepth > 0)
+            {
+                jamb = mesh.EmptyLike();
+                for (int k = 0; k < ringN; k++)
+                {
+                    int k1 = (k + 1) % ringN;
+                    V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] + 0.002 * outSign);
+                    V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] + 0.002 * outSign);
+                    V3 bot0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - shape.JambDepth * outSign);
+                    V3 bot1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - shape.JambDepth * outSign);
+                    V3 n0 = InwardAt(k), n1 = InwardAt(k1);
+                    Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, n0, n1, (n0 + n1) * 0.5);
+                }
+            }
+
+            // ---- door thickness: back face and edge ----
+            int leafFront = leaf.TriangleCount;
+            if (shape.LeafThickness > 0)
+            {
+                V3 back = -N * (shape.LeafThickness * outSign);
+                V3 backNormal = -faceDir;
+                int frontVerts = leaf.VertexCount;
+                var map = new int[frontVerts];
+                for (int i = 0; i < frontVerts; i++)
+                {
+                    var p = meshToPart.Point(leaf.Positions[i]) + back;
+                    map[i] = leaf.AddPlain(partToMesh.Point(p), partToMesh.Normal(backNormal).Normalized(),
+                                           partToMesh.Vector(R).Normalized(), plainUv);
+                }
+                for (int s = 0; s < leaf.Submeshes.Count; s++)
+                {
+                    var src = leaf.Submeshes[s];
+                    int count = src.Count;
+                    for (int t = 0; t + 2 < count; t += 3)
+                    {
+                        int a = map[src[t]], b = map[src[t + 1]], c = map[src[t + 2]];
+                        V3 pa = meshToPart.Point(leaf.Positions[a]), pb = meshToPart.Point(leaf.Positions[b]),
+                           pc = meshToPart.Point(leaf.Positions[c]);
+                        AddTri(leaf, plainSubmesh, a, b, c, pa, pb, pc, backNormal);
+                    }
+                }
+                for (int k = 0; k < ringN; k++)
+                {
+                    int k1 = (k + 1) % ringN;
+                    V3 f0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k]);
+                    V3 f1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1]);
+                    V3 n0 = -InwardAt(k), n1 = -InwardAt(k1);
+                    Quad(leaf, plainSubmesh, f0, f1, f1 + back, f0 + back, n0, n1, (n0 + n1) * 0.5);
+                }
+            }
+
+            // ---- hinge ----
+            V3 HingeAt(V2 h)
+            {
+                var toward = centre - h;
+                double len = toward.Length;
+                var q = len > 1e-9 ? h + toward * (0.001 / len) : h;
+                double w = Sample(q.X, q.Y, out double sw, out _, out _) ? sw : 0;
+                return shape.ToPart(h.X, h.Y, w);
+            }
+            V3 ha = hingeOverrideA ?? HingeAt(shape.HingeA), hb = hingeOverrideB ?? HingeAt(shape.HingeB);
+            if ((hb - ha).Length < 1e-6)
+            {
+                result.Problem = "hinge points are the same";
+                return result;
+            }
+            V3 hingeLocal = partToMesh.Point(ha);
+            V3 axisLocal = partToMesh.Vector(hb - ha).Normalized();
+            // which way is "open"? Turn the door's middle a little and see if it moves away from the cabin.
+            V3 midLocal = partToMesh.Point(shape.ToPart(centre.X, centre.Y, 0));
+            V3 awayLocal = partToMesh.Normal(N).Normalized(); // doors open outwards, whichever surface this is
+            V3 turned = hingeLocal + V3.Rotate(midLocal - hingeLocal, axisLocal, 0.3);
+            if (V3.Dot(turned - midLocal, awayLocal) < 0) axisLocal = -axisLocal;
+
+            result.Hull = hull;
+            result.Leaf = leaf;
+            result.Jamb = jamb;
+            result.HingePoint = hingeLocal;
+            result.HingePartA = ha;
+            result.HingePartB = hb;
+            result.HingeAxis = axisLocal;
+            result.PlainSubmesh = plainSubmesh;
+            result.TrianglesCut = cut;
+            result.LeafTriangles = leafFront;
+            return result;
+        }
+
+        static void FillGaps(double[] w)
+        {
+            int n = w.Length;
+            int known = -1;
+            for (int i = 0; i < n; i++) if (!double.IsNaN(w[i])) { known = i; break; }
+            if (known < 0)
+            {
+                for (int i = 0; i < n; i++) w[i] = 0;
+                return;
+            }
+            // walk round from a known value, filling each gap by interpolating between its two ends
+            for (int step = 0; step < n; step++)
+            {
+                int i = (known + step) % n;
+                if (!double.IsNaN(w[i])) continue;
+                int start = (i + n - 1) % n;
+                int end = i;
+                int len = 0;
+                while (double.IsNaN(w[end])) { end = (end + 1) % n; len++; }
+                for (int k = 1; k <= len; k++)
+                    w[(start + k) % n] = w[start] + (w[end] - w[start]) * k / (len + 1);
+            }
+        }
+
+        static void Emit(MeshData dst, MeshData src, int a, int b, int c, List<PolyVert> poly, int submesh, bool reuse)
+        {
+            var idx = new int[poly.Count];
+            for (int i = 0; i < poly.Count; i++)
+            {
+                var w = poly[i].Bary;
+                if (reuse && w.X > 1 - 1e-9) idx[i] = a;
+                else if (reuse && w.Y > 1 - 1e-9) idx[i] = b;
+                else if (reuse && w.Z > 1 - 1e-9) idx[i] = c;
+                else idx[i] = dst.AddBlend(src, a, b, c, w);
+            }
+            // the pieces keep the source triangle's winding (clipping preserves vertex order)
+            var list = dst.Submeshes[submesh];
+            for (int i = 1; i + 1 < poly.Count; i++)
+            {
+                list.Add(idx[0]); list.Add(idx[i]); list.Add(idx[i + 1]);
+            }
+        }
+
+        static double Area(List<PolyVert> p)
+        {
+            double a = 0;
+            for (int i = 0; i < p.Count; i++)
+            {
+                var q = p[(i + 1) % p.Count];
+                a += p[i].U * q.V - q.U * p[i].V;
+            }
+            return Math.Abs(a) / 2;
+        }
+
+        /// <summary>Sutherland-Hodgman against one edge's line; keeps the left (inside for a CCW outline) or right side.</summary>
+        static List<PolyVert> Clip(List<PolyVert> poly, V2 p0, V2 p1, bool keepLeft)
+        {
+            var res = new List<PolyVert>();
+            int n = poly.Count;
+            if (n == 0) return res;
+            V2 d = p1 - p0;
+            double Side(PolyVert q)
+            {
+                double s = V2.Cross(d, new V2(q.U - p0.X, q.V - p0.Y));
+                return keepLeft ? s : -s;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                var cur = poly[i];
+                var nxt = poly[(i + 1) % n];
+                double sc = Side(cur), sn = Side(nxt);
+                bool inC = sc >= 0, inN = sn >= 0;
+                if (inC) res.Add(cur);
+                if (inC != inN)
+                {
+                    double t = sc / (sc - sn);
+                    res.Add(new PolyVert
+                    {
+                        Bary = V3.Lerp(cur.Bary, nxt.Bary, t),
+                        U = cur.U + (nxt.U - cur.U) * t,
+                        V = cur.V + (nxt.V - cur.V) * t,
+                        W = cur.W + (nxt.W - cur.W) * t,
+                    });
+                }
+            }
+            return res;
+        }
+
+        static bool Barycentric(V2 p, V2 a, V2 b, V2 c, out V3 bary)
+        {
+            double det = V2.Cross(b - a, c - a);
+            bary = default(V3);
+            if (Math.Abs(det) < 1e-14) return false;
+            double l1 = V2.Cross(p - a, c - a) / det;
+            double l2 = V2.Cross(b - a, p - a) / det;
+            double l0 = 1 - l1 - l2;
+            const double eps = -1e-6;
+            if (l0 < eps || l1 < eps || l2 < eps) return false;
+            bary = new V3(l0, l1, l2);
+            return true;
+        }
+    }
+}

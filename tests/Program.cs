@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using SeamlessIVA.Core;
+
+namespace SeamlessIVA.Tests
+{
+    static class Program
+    {
+        static int passed, failed;
+
+        static void Check(bool ok, string what)
+        {
+            if (ok) passed++;
+            else
+            {
+                failed++;
+                Console.WriteLine("FAIL: " + what);
+            }
+        }
+
+        static void Near(double a, double b, double tol, string what) => Check(Math.Abs(a - b) <= tol, what + " (" + a + " vs " + b + ")");
+
+        static int Main()
+        {
+            AffineTests();
+            OutlineTests();
+            FlatPanelCut();
+            CurvedCut();
+            MirroredCut();
+            ShellCut();
+            MotionTests();
+            ConfigTests();
+            Console.WriteLine($"{passed} passed, {failed} failed");
+            return failed == 0 ? 0 : 1;
+        }
+
+        static void ConfigTests()
+        {
+            var values = new Dictionary<string, string>
+            {
+                ["doorName"] = "hatch", ["airlockName"] = "airlock", ["meshes"] = "Hull, Hull2", ["meshVertices"] = "1235, 40",
+                ["ivaMeshes"] = "shell", ["center"] = "0, 0.124, -0.447", ["normal"] = "0, 0.33, -0.95", ["up"] = "0, 0.95, 0.33",
+                ["offset"] = "0, 0.01", ["bottomWidth"] = "0.27", ["topWidth"] = "0.19", ["height"] = "0.456", ["corner"] = "0.015",
+                ["hinge"] = "left", ["openAngle"] = "105", ["ivaDepthIn"] = "0.12",
+            };
+            var c = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
+            Check(c.Meshes.Count == 2 && c.Meshes[1] == "Hull2", "mesh list");
+            Check(c.MeshVertices.Count == 2 && c.MeshVertices[0] == 1235, "vertex counts");
+            Near(c.OpenAngle, 105, 1e-9, "open angle");
+            Near(c.IvaShape.DepthIn, 0.12, 1e-9, "iva depth in");
+            Check(c.IvaShape.Outline.Count == c.Shape.Outline.Count, "iva outline copied");
+            Check(c.Shape.ConvexCcwOutline(out var problem) != null, "trapezoid outline usable: " + problem);
+            // left hinge on a slanted side: the hinge runs from the bottom-left towards the top-left corner
+            Check(c.Shape.HingeA.X < 0 && c.Shape.HingeB.X < 0 && c.Shape.HingeB.Y > c.Shape.HingeA.Y, "left hinge on the left side");
+            Check(c.Shape.HingeA.X < c.Shape.HingeB.X, "hinge follows the slant");
+
+            values.Remove("bottomWidth"); values.Remove("topWidth"); values.Remove("height");
+            values["outline"] = "-0.4,-0.1; 0,-0.17; 0.4,-0.1; 0.3,0.5; -0.3,0.5";
+            c = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
+            Check(c.Shape.Outline.Count == 5, "explicit outline");
+            values["hinge"] = "sideways";
+            bool threw = false;
+            try { DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null); } catch (FormatException) { threw = true; }
+            Check(threw, "bad hinge refused");
+        }
+
+        // ---------------------------------------------------------------- helpers
+
+        /// <summary>A flat grid in the z = 0 plane facing -z (Unity front face: Cross(b-a, c-a) points to -z),
+        /// with UVs = (x, y) and normals -z.</summary>
+        static MeshData Grid(double size, int cells, Func<double, double, double> z = null)
+        {
+            var m = new MeshData { Normals = new List<V3>(), Uv = new List<V2>(), Tangents = new List<V4>() };
+            m.Submeshes.Add(new List<int>());
+            for (int j = 0; j <= cells; j++)
+                for (int i = 0; i <= cells; i++)
+                {
+                    double x = -size / 2 + size * i / cells, y = -size / 2 + size * j / cells;
+                    m.Positions.Add(new V3(x, y, z == null ? 0 : z(x, y)));
+                    m.Normals.Add(new V3(0, 0, -1));
+                    m.Uv.Add(new V2(x, y));
+                    m.Tangents.Add(new V4(1, 0, 0, 1));
+                }
+            int W = cells + 1;
+            for (int j = 0; j < cells; j++)
+                for (int i = 0; i < cells; i++)
+                {
+                    int a = j * W + i, b = a + 1, c = a + W, d = c + 1;
+                    // Cross(b-a, c-a) for a=(0,0), b=(1,0), c=(0,1) is +z; we want -z, so wind a, c, b
+                    m.Submeshes[0].AddRange(new[] { a, c, b, b, c, d });
+                }
+            return m;
+        }
+
+        static double Area3(MeshData m, int submesh = -1)
+        {
+            double area = 0;
+            for (int s = 0; s < m.Submeshes.Count; s++)
+            {
+                if (submesh >= 0 && s != submesh) continue;
+                var t = m.Submeshes[s];
+                for (int i = 0; i + 2 < t.Count; i += 3)
+                    area += V3.Cross(m.Positions[t[i + 1]] - m.Positions[t[i]], m.Positions[t[i + 2]] - m.Positions[t[i]]).Length / 2;
+            }
+            return area;
+        }
+
+        static double FacingArea(MeshData m, V3 dir, int firstTriangles)
+        {
+            // area of the first N triangles (in submesh order) whose normal points along dir
+            double area = 0;
+            int seen = 0;
+            foreach (var t in m.Submeshes)
+                for (int i = 0; i + 2 < t.Count && seen < firstTriangles; i += 3, seen++)
+                {
+                    var n = V3.Cross(m.Positions[t[i + 1]] - m.Positions[t[i]], m.Positions[t[i + 2]] - m.Positions[t[i]]);
+                    if (V3.Dot(n, dir) > 0) area += n.Length / 2;
+                }
+            return area;
+        }
+
+        static DoorShape Square(double half)
+        {
+            return new DoorShape
+            {
+                Center = new V3(0, 0, 0),
+                Normal = new V3(0, 0, -1),
+                Up = new V3(0, 1, 0),
+                Outline = new List<V2> { new V2(-half, -half), new V2(half, -half), new V2(half, half), new V2(-half, half) },
+                HingeA = new V2(-half, -half),
+                HingeB = new V2(-half, half),
+            };
+        }
+
+        // ---------------------------------------------------------------- tests
+
+        static void AffineTests()
+        {
+            var q = new V4(0, 0.70710678, -0.70710678, 0); // Unity Euler(90, 180, 0)
+            var m = Affine.TRS(new V3(1, 2, 3), q, new V3(1, 1, 1));
+            var p = m.Point(new V3(0, 1, 0));
+            Near(p.X, 1, 1e-6, "TRS x"); Near(p.Y, 2, 1e-6, "TRS y"); Near(p.Z, 2, 1e-6, "TRS z (up -> -z)");
+            var back = m.Inverse().Point(p);
+            Near(back.Y, 1, 1e-9, "inverse round trip");
+            var s = Affine.TRS(V3.Zero, new V4(0, 0, 0, 1), new V3(2, 1, 1));
+            var n = s.Normal(new V3(1, 1, 0)).Normalized();
+            Near(n.X, 1 / Math.Sqrt(5), 1e-9, "normal under scale x");
+            var both = m * s;
+            var pb = both.Point(new V3(1, 0, 0));
+            var pm = m.Point(s.Point(new V3(1, 0, 0)));
+            Near((pb - pm).Length, 0, 1e-9, "composition");
+        }
+
+        static void OutlineTests()
+        {
+            var shape = Square(0.5);
+            shape.Outline.Reverse();
+            var ccw = shape.ConvexCcwOutline(out string problem);
+            Check(ccw != null && problem == null, "clockwise outline accepted");
+            double area = 0;
+            for (int i = 0; i < ccw.Count; i++) area += V2.Cross(ccw[i], ccw[(i + 1) % ccw.Count]);
+            Check(area > 0, "outline turned counter-clockwise");
+            shape.Outline = new List<V2> { new V2(0, 0), new V2(1, 0), new V2(0.2, 0.2), new V2(0, 1) };
+            Check(shape.ConvexCcwOutline(out problem) == null && problem.Contains("convex"), "concave outline refused");
+            var r = DoorShape.RoundedTrapezoid(0, 0, 0.6, 0.4, 0.8, 0.05, 4);
+            Check(r.Count == 20, "rounded trapezoid point count");
+            shape.Outline = r;
+            Check(shape.ConvexCcwOutline(out problem) != null, "rounded trapezoid is convex: " + problem);
+            double maxV = double.MinValue, maxU = double.MinValue;
+            foreach (var p in r) { maxV = Math.Max(maxV, p.Y); maxU = Math.Max(maxU, p.X); }
+            Near(maxV, 0.4, 1e-9, "rounded trapezoid height");
+            Check(maxU < 0.3 && maxU > 0.28, "rounded trapezoid width");
+        }
+
+        static void FlatPanelCut()
+        {
+            var grid = Grid(2, 10);
+            double before = Area3(grid);
+            var shape = Square(0.35); // not aligned with the 0.2 m grid: every edge cuts triangles
+            var r = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok, "flat cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            double hullArea = Area3(r.Hull);
+            double leafFront = FacingArea(r.Leaf, new V3(0, 0, -1), r.LeafTriangles);
+            Near(leafFront, 0.49, 1e-9, "leaf front is the outline's area");
+            Near(hullArea, before - 0.49, 1e-9, "hull lost exactly the door");
+            // the leaf's front keeps texture coordinates: uv == (x, y) everywhere
+            bool uvOk = true;
+            foreach (var t in r.Leaf.Submeshes)
+                for (int i = 0; i < r.LeafTriangles * 3 && i < t.Count; i++)
+                {
+                    var p = r.Leaf.Positions[t[i]];
+                    var uv = r.Leaf.Uv[t[i]];
+                    if (Math.Abs(uv.X - p.X) > 1e-9 || Math.Abs(uv.Y - p.Y) > 1e-9) uvOk = false;
+                }
+            Check(uvOk, "leaf uvs interpolated");
+            // hull front faces still face -z
+            Check(FacingArea(r.Hull, new V3(0, 0, 1), int.MaxValue) < 1e-12, "hull winding kept");
+            // back face: same area, facing +z, 3 cm behind
+            Near(Area3(r.Leaf) - leafFront, 0.49 + 4 * 0.7 * 0.03, 1e-6, "leaf back + edge area");
+            // frame: 4 walls 0.7 x (0.12 + 0.002)
+            Near(Area3(r.Jamb), 4 * 0.7 * 0.122, 1e-6, "jamb area");
+            Check(JambFacesInward(r.Jamb), "jamb faces the hole's middle");
+            // hinge along the left edge (x = -0.35), and turning by +angle moves the door to -z (outwards)
+            Near(r.HingePoint.X, -0.35, 1e-6, "hinge x");
+            var mid = new V3(0, 0, 0);
+            var turned = r.HingePoint + V3.Rotate(mid - r.HingePoint, r.HingeAxis, Math.PI / 2);
+            Check(turned.Z < -0.3, "positive angle opens outwards: " + turned);
+            Check(r.TrianglesCut > 0, "triangles were cut");
+        }
+
+        static bool JambFacesInward(MeshData jamb)
+        {
+            foreach (var t in jamb.Submeshes)
+                for (int i = 0; i + 2 < t.Count; i += 3)
+                {
+                    V3 a = jamb.Positions[t[i]], b = jamb.Positions[t[i + 1]], c = jamb.Positions[t[i + 2]];
+                    var n = V3.Cross(b - a, c - a);
+                    var centre = (a + b + c) * (1.0 / 3);
+                    var toMiddle = new V3(-centre.X, -centre.Y, 0);
+                    if (V3.Dot(n, toMiddle) <= 0) return false;
+                }
+            return true;
+        }
+
+        static void CurvedCut()
+        {
+            // a bulging surface: z = -0.3 (1 - x^2) toward the viewer (the "outside" is -z)
+            var grid = Grid(2, 20, (x, y) => -0.3 * (1 - x * x));
+            var shape = Square(0.3);
+            shape.Center = new V3(0, 0, -0.3);
+            var r = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok, "curved cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            // jamb top edge follows the surface: the top vertices' z should match the surface within 3 mm
+            double worst = 0;
+            foreach (var p in r.Jamb.Positions)
+            {
+                double surf = -0.3 * (1 - p.X * p.X);
+                double d = p.Z - surf;
+                if (d < 0.01) worst = Math.Max(worst, Math.Abs(d));
+            }
+            Check(worst < 0.004, "jamb follows the curve (" + worst + ")");
+        }
+
+        static void MirroredCut()
+        {
+            var grid = Grid(2, 10);
+            var shape = Square(0.35);
+            // the mesh is mirrored in x on its way into the part: door winding must still come out right
+            var mirror = Affine.TRS(V3.Zero, new V4(0, 0, 0, 1), new V3(-1, 1, 1));
+            var r = HullCutter.Cut(grid, mirror, shape, CutFacing.Outward);
+            Check(r.Ok, "mirrored cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            Near(Area3(r.Hull), 4 - 0.49, 1e-9, "mirrored hull area");
+            // in mesh space the jamb (made in part space) must face the hole's middle once mirrored back
+            Check(JambFacesInward(r.Jamb), "mirrored jamb faces inward");
+        }
+
+        static void ShellCut()
+        {
+            // an IVA shell wall: faces +z (towards the cabin, which is at +z), door normal still -z (out)
+            var grid = Grid(2, 10);
+            foreach (var t in grid.Submeshes)
+                for (int i = 0; i + 2 < t.Count; i += 3) { int x = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = x; }
+            var shape = Square(0.35);
+            shape.LeafThickness = 0;
+            var outside = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Outward);
+            Check(!outside.Ok, "an inward wall is not cut as a hull");
+            var r = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Inward,
+                                   new V3(-0.35, -0.35, -0.05), new V3(-0.35, 0.35, -0.05));
+            Check(r.Ok, "shell cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            Near(r.HingePoint.Z, -0.05, 1e-9, "shell uses the given hinge");
+            var turned = r.HingePoint + V3.Rotate(new V3(0, 0, 0) - r.HingePoint, r.HingeAxis, Math.PI / 2);
+            Check(turned.Z < -0.2, "shell door opens outwards too: " + turned);
+            Near(Area3(r.Leaf), 0.49, 1e-9, "no back on a zero-thickness leaf");
+        }
+
+        static void MotionTests()
+        {
+            var m = new DoorMotion { OpenSeconds = 2, OpenAngle = 90 };
+            Check(m.IsShut, "starts shut");
+            Check(m.Request(true) == DoorEvent.StartedOpening, "open starts");
+            Check(m.Request(true) == DoorEvent.None, "asking twice does nothing");
+            m.Step(1);
+            Near(m.Angle, 45, 1e-9, "halfway angle");
+            Check(m.Request(false) == DoorEvent.StartedClosing, "reverse midway");
+            m.Step(0.5);
+            Near(m.Position, 0.25, 1e-9, "closing");
+            m.Request(true);
+            Check(m.Step(10) == DoorEvent.FinishedOpening, "finished opening");
+            Check(m.IsFullyOpen, "fully open");
+            m.Request(false);
+            Check(m.Step(10) == DoorEvent.FinishedClosing, "finished closing");
+            m.Set(true);
+            Near(m.Angle, 90, 1e-9, "set open");
+        }
+    }
+}
