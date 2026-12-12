@@ -104,6 +104,7 @@ def main():
                     help="square-on orthographic view this many metres across, with a 5 cm grid in door coordinates "
                          "(u right, v up, centred on the door's center) and the outline in red; the door is not cut")
     ap.add_argument("--solid", action="store_true", help="grey shading instead of textures")
+    ap.add_argument("--no-hull", action="store_true", help="leave the part's outside out (to see the interior's cut)")
     a = ap.parse_args()
 
     node = door_node(a.cfg, a.door)
@@ -150,7 +151,7 @@ def main():
     png = Path(a.out) if a.out else out_dir / f"{stem}_{'measure' if a.measure else a.view}_{int(a.angle)}.png"
     render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes + iva_meshes,
               "eye": eye, "at": at, "up": up, "fov": a.fov, "out": str(png.resolve()),
-              "hideIvaProps": a.hide_iva_props, "solid": a.solid}
+              "hideIvaProps": a.hide_iva_props, "solid": a.solid, "noHull": a.no_hull}
     if a.measure:
         # door frame as the game computes it (DoorShape): U = up made perpendicular to N, R = N x U
         dot = sum(up[i] * n[i] for i in range(3))

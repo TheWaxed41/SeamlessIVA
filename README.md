@@ -18,29 +18,23 @@ Phases (one version each):
 
 | Path | What |
 |---|---|
-| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Vec` (vectors, affine transforms), `MeshData` (a mesh's channels), `DoorShape` (the door's frame and outline), `HullCutter` (cuts the outline out of a mesh: the hull with a hole, the leaf with back face and rim, the frame, the hinge), `DoorMotion` (opening and closing over time), `DoorConfig` (reads a `ModuleSeamlessDoor` node) |
-| `src/Ksp/` | KSP glue: `ModuleSeamlessDoor` (the part module: cuts the hull once per part type, makes the leaf and frame objects, cuts the IVA shell when the interior exists, part menu, action groups), `InteriorView` (draws a part's interior into the flight camera while a door is open, trimmed to the part's colliders), `SeamlessAddons` (startup: settings, Harmony; flight: EVA key, interior views), `FreeIvaPatches` (FreeIVA's EVA hatch opens the door), `DoorSounds`, `MeshBridge` (Unity meshes to and from `MeshData`), `Settings`, `Log` |
+| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Vec` (vectors, affine transforms), `MeshData` (a mesh's channels), `DoorShape` (the door's frame and outline), `HullCutter` (cuts the outline out of a mesh: the hull with a hole, the leaf with back face and rim, the frame, the hinge), `SurfaceMap` (the hull's height over the door plane, which the cut follows), `ConvexBound` (a convex shape round the hull that interiors are clipped to), `DoorMotion` (opening and closing over time), `DoorConfig` (reads a `ModuleSeamlessDoor` node) |
+| `src/Ksp/` | KSP glue: `ModuleSeamlessDoor` (the part module: cuts the hull once per part type, makes the leaf and frame objects, cuts the IVA shell when the interior exists, part menu, action groups), `InteriorView` (draws a part's interior into the flight camera while a door is open, clipped to the part's outside), `SeamlessAddons` (startup: settings, Harmony; flight: EVA key, interior views), `FreeIvaPatches` (FreeIVA's EVA hatch opens the door), `DoorSounds`, `MeshBridge` (Unity meshes to and from `MeshData`), `Settings`, `Log` |
 | `configs/Doors/<maker>/` | ModuleManager patches giving parts their doors (one file per part) |
 | `package/` | Player README and CHANGELOG (shipped) |
 | `tests/` | Console test program for `src/Core` |
-| `lib/` | `0Harmony.dll`, a build reference for KSP folders without Harmony (not shipped) |
-| `tools/` | `build.py`, `package.py` (`--deploy`), `make.py`, `release.py`; door authoring: `doorpreview.py`, `surfprobe.py`, `mudump.py`, `murender.py`, `muread.py`, `kspcfg.py`; `preview/` (runs `src/Core`'s cutter outside KSP), `blender/doorrender.py` |
+| `tools/` | `build.py`, `package.py` (`--deploy`), `make.py`, `release.py`; door authoring: `doorpreview.py`, `surfprobe.py`, `uvmap.py`, `mudump.py`, `murender.py`, `muread.py`, `kspcfg.py`; `preview/` (runs `src/Core`'s cutter outside KSP), `blender/doorrender.py` |
 
-## Build and deploy
+## Build
 
-Copy `config.example.json` to `config.local.json` (not committed) and set `kspRoot` to your KSP folder, the one
-holding `GameData` and `KSP_x64_Data`. That folder needs FreeIVA (`GameData/FreeIva`) to compile against. Harmony
-comes from its GameData if it has one, otherwise from `lib/0Harmony.dll` (MIT, used for building only, never
-shipped). Needs Python 3 and the .NET SDK 8+.
+`config.local.json` (copy `config.example.json`) sets `kspRoot`: a KSP folder holding `KSP_x64_Data/Managed`, with
+FreeIVA in `GameData/FreeIva` and Harmony in `GameData/000_Harmony` (both compiled against, never shipped). Needs
+Python 3 and the .NET SDK 8+.
 
 ```
-py tools\make.py                                  # plugin + tests + package -> release\SeamlessIVA-<version>.zip
-py tools\make.py --deploy                         # ...and install into kspRoot's GameData
-py tools\make.py --deploy --ksp "D:\KSP clean"    # build against and install into another KSP folder
+python3 tools/make.py              # plugin + tests + package -> release/SeamlessIVA-<version>.zip
+python3 tools/make.py --deploy     # ...and install into kspRoot's GameData (KSP closed; settings kept)
 ```
-
-(Linux: `python3 tools/make.py ...`.) KSP must be closed to deploy. The old `GameData/SeamlessIVA` is replaced
-and its `PluginData` (your settings) is kept. Single steps: `tools/build.py`, `tools/package.py [--deploy]`.
 
 ## Adding a door
 
@@ -54,27 +48,37 @@ along the door's right, `v` along its up.
    `center` onto it. With `--iva` on the interior model: which IVA mesh is behind the door (`ivaMeshes`) and how deep.
 3. `python3 tools/doorpreview.py <cfg> --model <part.mu> --measure 1.4 --solid`: a square-on view with a 5 cm grid
    and the outline in red. Fit the outline (`width`/`height`/`bottomWidth`/`topWidth`/`corner`/`offset`, or `outline`
-   as `u,v; u,v; ...`, convex) to the painted hatch.
+   as `u,v; u,v; ...`, convex) to the hatch. Check against the texture too (drop `--solid`): a hatch is often only
+   painted, and bigger than any recess in the model (the Mk1's window recess is not its hatch). To trace a painted
+   border exactly, pick pixels on it in the texture and `python3 tools/uvmap.py <part.mu> --mesh <hull> --center ...
+   --normal ... --up ... --px "x,y; ..." --flip` (KSP's DDS files are upside down; `--flip` is right for them).
 4. `python3 tools/doorpreview.py <cfg> --model <part.mu> --iva <iva.mu> --view corner --angle 90 --solid`: the door
-   cut and open, with the cutter's numbers (triangles cut, how far the surface is from `center`).
+   cut and open, with the cutter's numbers (triangles cut, how far the surface is from `center`, and triangles "left
+   in the hole", which should be 0 for the outside). `--no-hull` shows the interior's cut alone.
+
+Negative coordinates in a single argument need `=`: `--at=-0.3,0.4,-0.5` (otherwise it reads as an option).
 
 Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` on the path, or `~/.local/bin`).
 
 ## How it works
 
 - **The cut.** At a part's first `OnStart`, each listed hull mesh is copied and cut along the outline (prism along
-  the door normal, within `depthOut`/`depthIn` of `center`, on surfaces facing out). Triangles crossing the outline
+  the door normal). The hull's outer surface is mapped over the door (`SurfaceMap`, looking up to `searchDepth`
+  below the door plane, so a hull curving away at the door's sides is followed), and every triangle within
+  `depthIn`/`depthOut` of that surface is cut, whichever way it faces (so a window's ring goes with the door). Triangles crossing the outline
   are clipped exactly. The hull gets the hole; the cut-out piece becomes the leaf, given a back face and a rim
   `leafThickness` thick, and a frame `jambDepth` deep lines the hole. Results are cached per part type, so every
   instance shares the meshes. A different vertex count than `meshVertices` (another mod's model) skips the door.
 - **The hinge.** On a side of the outline (`hinge = left|right|top|bottom`, following a slanted side) or a line.
   The leaf hangs under a pivot object at the hinge, turned by `DoorMotion` up to `openAngle`.
 - **The inside.** When the part's interior exists, its shell meshes (`ivaMeshes`) are cut with the same outline and
-  the same hinge (the interior placed as KSP places it, `Euler(90, 180, 0)` from the part), the cut facing inward.
+  the same hinge (the interior placed as KSP places it, `Euler(90, 180, 0)` from the part), taking only surfaces
+  within `ivaDepthIn` of the outside's surface, so whatever stands behind the wall (a dashboard) stays put.
 - **Seeing in.** Stock draws interiors only with the IVA camera. While a door is open and the camera is within
   `interiorRange`, `InteriorView` draws each interior renderer again with `Graphics.DrawMesh` into the flight camera,
-  placed relative to the part, skipping depth masks; skinned meshes (kerbals) are baked ten times a second. Vertices
-  outside the part's convex colliders are trimmed (cached per part type). Vessels other than the active one get an
+  placed relative to the part, skipping depth masks; skinned meshes (kerbals) are baked ten times a second. Interior meshes are
+  clipped to a convex shape round the hull's vertices (`ConvexBound`, 1 cm margin; cached per part type), so
+  nothing pokes out through the hull and nothing inside it is lost. Vessels other than the active one get an
   interior made for the view (without crew), removed before stock makes its own on a vessel switch.
 - **FreeIVA.** Harmony postfix on `FreeIvaHatch.GetInteraction` and prefix on `SetDesiredOpen`: an EVA hatch whose
   part has a door (matched by airlock name, else the nearest within 0.5 m) opens the door while it's shut.

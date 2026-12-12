@@ -22,6 +22,12 @@ namespace SeamlessIVA.Core
         public int TrianglesCut, LeafTriangles;
         /// <summary>Height of the surface above the door plane at the outline's middle (should be near 0).</summary>
         public double CenterW;
+        /// <summary>The surface the cut followed (this cut's own outer surface, or the reference it was given).
+        /// Pass an outside cut's to the inside cut.</summary>
+        public SurfaceMap Skin;
+        /// <summary>Triangles left in the hull inside the outline near the surface (should be 0: anything here stays
+        /// in the hole when the door opens).</summary>
+        public int Residue;
         /// <summary>Set when the cut could not be made; the other fields are then null.</summary>
         public string Problem;
         public bool Ok => Problem == null;
@@ -43,7 +49,7 @@ namespace SeamlessIVA.Core
         /// <param name="hingeOverrideA">With <paramref name="hingeOverrideB"/>: use this hinge line (part coordinates)
         /// instead of the shape's, so the inside of a door turns about the same line as the outside.</param>
         public static CutResult Cut(MeshData mesh, Affine meshToPart, DoorShape shape, CutFacing facing,
-                                    V3? hingeOverrideA = null, V3? hingeOverrideB = null)
+                                    V3? hingeOverrideA = null, V3? hingeOverrideB = null, SurfaceMap reference = null)
         {
             var result = new CutResult();
             var outline = shape.ConvexCcwOutline(out string problem);
@@ -73,6 +79,52 @@ namespace SeamlessIVA.Core
                 minV = Math.Min(minV, p.Y); maxV = Math.Max(maxV, p.Y);
             }
 
+            // ---- the surface to follow: the outermost surface facing the right way at each (u, v) ----
+            var skinTris = new List<int[]>();
+            for (int s = 0; s < mesh.Submeshes.Count; s++)
+            {
+                var tris = mesh.Submeshes[s];
+                for (int t = 0; t + 2 < tris.Count; t += 3)
+                {
+                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                    if (!InBox(a, b, c, 0.03)) continue;
+                    double wMin = Math.Min(ww[a], Math.Min(ww[b], ww[c])), wMax = Math.Max(ww[a], Math.Max(ww[b], ww[c]));
+                    if (reference == null)
+                    {
+                        if (wMax < -shape.SearchDepth || wMin > shape.DepthOut) continue;
+                    }
+                    else
+                    {
+                        double rw = reference.W((uu[a] + uu[b] + uu[c]) / 3, (vv[a] + vv[b] + vv[c]) / 3);
+                        double cw = (ww[a] + ww[b] + ww[c]) / 3;
+                        if (cw < rw - shape.DepthIn || cw > rw + shape.DepthOut) continue;
+                    }
+                    if (Facing(a, b, c) <= 0.1) continue;
+                    skinTris.Add(new[] { a, b, c, s });
+                }
+            }
+            double SkinAt(double u, double v)
+            {
+                double best = double.NaN;
+                foreach (var t in skinTris)
+                {
+                    int a = t[0], b = t[1], c = t[2];
+                    if (!Barycentric(new V2(u, v), new V2(uu[a], vv[a]), new V2(uu[b], vv[b]), new V2(uu[c], vv[c]), out V3 bc))
+                        continue;
+                    double wi = ww[a] * bc.X + ww[b] * bc.Y + ww[c] * bc.Z;
+                    if (double.IsNaN(best) || wi > best) best = wi;
+                }
+                return best;
+            }
+            var ownSkin = new SurfaceMap(minU - 0.02, minV - 0.02, maxU + 0.02, maxV + 0.02, 0.02, SkinAt);
+            if (ownSkin.Sampled == 0)
+            {
+                result.Problem = "no surface found inside the door outline";
+                return result;
+            }
+            var refSkin = reference ?? ownSkin;
+            result.Skin = refSkin;
+
             var hull = mesh.Clone();
             foreach (var s in hull.Submeshes) s.Clear();
             var leaf = mesh.EmptyLike();
@@ -90,7 +142,6 @@ namespace SeamlessIVA.Core
                         hull.Submeshes[s].Add(a); hull.Submeshes[s].Add(b); hull.Submeshes[s].Add(c);
                         continue;
                     }
-                    candidates.Add(new[] { a, b, c, s });
 
                     var poly = new List<PolyVert>
                     {
@@ -113,6 +164,7 @@ namespace SeamlessIVA.Core
                         hull.Submeshes[s].Add(a); hull.Submeshes[s].Add(b); hull.Submeshes[s].Add(c);
                         continue;
                     }
+                    candidates.Add(new[] { a, b, c, s });
                     cut++;
                     foreach (var o in outside) Emit(hull, mesh, a, b, c, o, s, reuse: true);
                     Emit(leaf, mesh, a, b, c, rest, s, reuse: false);
@@ -125,17 +177,29 @@ namespace SeamlessIVA.Core
                 return result;
             }
 
-            bool IsCandidate(int a, int b, int c)
+            bool InBox(int a, int b, int c, double pad)
             {
-                double wMin = Math.Min(ww[a], Math.Min(ww[b], ww[c])), wMax = Math.Max(ww[a], Math.Max(ww[b], ww[c]));
-                if (wMax < -shape.DepthIn || wMin > shape.DepthOut) return false;
-                if (Math.Max(uu[a], Math.Max(uu[b], uu[c])) < minU || Math.Min(uu[a], Math.Min(uu[b], uu[c])) > maxU) return false;
-                if (Math.Max(vv[a], Math.Max(vv[b], vv[c])) < minV || Math.Min(vv[a], Math.Min(vv[b], vv[c])) > maxV) return false;
+                if (Math.Max(uu[a], Math.Max(uu[b], uu[c])) < minU - pad || Math.Min(uu[a], Math.Min(uu[b], uu[c])) > maxU + pad) return false;
+                if (Math.Max(vv[a], Math.Max(vv[b], vv[c])) < minV - pad || Math.Min(vv[a], Math.Min(vv[b], vv[c])) > maxV + pad) return false;
+                return true;
+            }
+
+            double Facing(int a, int b, int c)
+            {
                 var n = V3.Cross(partPos[b] - partPos[a], partPos[c] - partPos[a]);
                 if (mirrored) n = -n;
                 double len = n.Length;
-                if (len < 1e-14) return false;
-                return V3.Dot(n * (1 / len), faceDir) >= shape.MinFacing;
+                return len < 1e-14 ? -2 : V3.Dot(n * (1 / len), faceDir);
+            }
+
+            // near the followed surface (by the triangle's middle), within the outline's box, facing well enough
+            bool IsCandidate(int a, int b, int c)
+            {
+                if (!InBox(a, b, c, 0)) return false;
+                double cu = (uu[a] + uu[b] + uu[c]) / 3, cv = (vv[a] + vv[b] + vv[c]) / 3, cw = (ww[a] + ww[b] + ww[c]) / 3;
+                double rw = refSkin.W(cu, cv);
+                if (cw < rw - shape.DepthIn || cw > rw + shape.DepthOut) return false;
+                return Facing(a, b, c) >= shape.MinFacing;
             }
 
             // ---- sampling the surface (w and texture) at a door-plane point ----
@@ -154,7 +218,7 @@ namespace SeamlessIVA.Core
                     if (!Barycentric(new V2(u, v), new V2(uu[a], vv[a]), new V2(uu[b], vv[b]), new V2(uu[c], vv[c]), out V3 bc))
                         continue;
                     double wi = ww[a] * bc.X + ww[b] * bc.Y + ww[c] * bc.Z;
-                    double score = facing == CutFacing.Outward ? wi : -wi; // the outermost hull / innermost shell
+                    double score = wi; // the outermost hull / the shell nearest the hull
                     if (score > best)
                     {
                         best = score;
@@ -180,6 +244,20 @@ namespace SeamlessIVA.Core
             else if (candidates.Count > 0)
             {
                 plainSubmesh = candidates[0][3];
+            }
+            // the made-up faces (edge, back, frame) take the surface's look a little in from the hinge's middle,
+            // away from windows and handles that are usually in the door's middle
+            {
+                V2 hm = (shape.HingeA + shape.HingeB) * 0.5;
+                V2 toward = centre - hm;
+                double len = toward.Length;
+                V2 q = len > 0.06 ? hm + toward * (0.04 / len) : centre;
+                if (Sample(q.X, q.Y, out _, out int[] ptri, out V3 pbary))
+                {
+                    plainSubmesh = ptri[3];
+                    if (mesh.Uv != null)
+                        plainUv = mesh.Uv[ptri[0]] * pbary.X + mesh.Uv[ptri[1]] * pbary.Y + mesh.Uv[ptri[2]] * pbary.Z;
+                }
             }
             if (shape.PlainUv.HasValue) plainUv = shape.PlainUv.Value;
 
@@ -244,8 +322,8 @@ namespace SeamlessIVA.Core
                 for (int k = 0; k < ringN; k++)
                 {
                     int k1 = (k + 1) % ringN;
-                    V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] + 0.002 * outSign);
-                    V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] + 0.002 * outSign);
+                    V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - 0.001 * outSign);
+                    V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - 0.001 * outSign);
                     V3 bot0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - shape.JambDepth * outSign);
                     V3 bot1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - shape.JambDepth * outSign);
                     V3 n0 = InwardAt(k), n1 = InwardAt(k1);
@@ -312,6 +390,22 @@ namespace SeamlessIVA.Core
             V3 turned = hingeLocal + V3.Rotate(midLocal - hingeLocal, axisLocal, 0.3);
             if (V3.Dot(turned - midLocal, awayLocal) < 0) axisLocal = -axisLocal;
 
+            int residue = 0;
+            for (int s = 0; s < hull.Submeshes.Count; s++)
+            {
+                var tris = hull.Submeshes[s];
+                for (int t = 0; t + 2 < tris.Count; t += 3)
+                {
+                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                    if (a >= nv || b >= nv || c >= nv) continue; // pieces made by the cut lie outside the outline
+                    double cu = (uu[a] + uu[b] + uu[c]) / 3, cv = (vv[a] + vv[b] + vv[c]) / 3, cw = (ww[a] + ww[b] + ww[c]) / 3;
+                    if (!Inside(outline, new V2(cu, cv))) continue;
+                    double rw = refSkin.W(cu, cv);
+                    if (cw > rw - 0.3 && cw < rw + 0.3) residue++;
+                }
+            }
+            result.Residue = residue;
+
             result.Hull = hull;
             result.Leaf = leaf;
             result.Jamb = jamb;
@@ -323,6 +417,13 @@ namespace SeamlessIVA.Core
             result.TrianglesCut = cut;
             result.LeafTriangles = leafFront;
             return result;
+        }
+
+        static bool Inside(List<V2> ccw, V2 p)
+        {
+            for (int i = 0; i < ccw.Count; i++)
+                if (V2.Cross(ccw[(i + 1) % ccw.Count] - ccw[i], p - ccw[i]) < 0) return false;
+            return true;
         }
 
         static void FillGaps(double[] w)

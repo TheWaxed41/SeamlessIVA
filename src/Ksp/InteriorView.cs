@@ -10,7 +10,7 @@ namespace SeamlessIVA
     /// "internal space", drawn only by the IVA camera, so here each interior renderer is drawn again into the flight
     /// camera at the part's position (Graphics.DrawMesh: no copies of the objects, animated props follow). It is lit
     /// by the world (sun through the door) plus an optional soft cabin light. Interior geometry that sticks out
-    /// through the hull is trimmed away using the part's colliders.
+    /// through the hull is clipped off at a convex shape wrapped round the part's outside.
     /// </summary>
     class InteriorView
     {
@@ -116,33 +116,29 @@ namespace SeamlessIVA
         {
             items.Clear();
             builtVersion = ShellVersion;
-            var colliders = new List<Collider>();
-            if (Settings.TrimInteriors)
-            {
-                foreach (var c in Part.GetComponentsInChildren<Collider>())
-                {
-                    if (c.isTrigger || !c.enabled) continue;
-                    if (c is MeshCollider mc && !mc.convex) continue;
-                    if (c is WheelCollider) continue;
-                    colliders.Add(c);
-                }
-            }
+            // the part's outside, as a convex shape in its door's coordinates
+            ModuleSeamlessDoor door = null;
+            foreach (var d in ModuleSeamlessDoor.All)
+                if (d.part == Part && d.Bound != null && d.ModelRoot != null) { door = d; break; }
+            bool trim = Settings.TrimInteriors && door != null;
             Matrix4x4 toWorld = InternalToWorld();
             int trimmed = 0, dropped = 0;
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
-                if (r is MeshRenderer mr)
+                if (r is MeshRenderer)
                 {
                     var mf = r.GetComponent<MeshFilter>();
                     if (mf == null || mf.sharedMesh == null || IsMask(r)) continue;
                     var mesh = mf.sharedMesh;
                     bool ours = r.name.StartsWith("SeamlessDoor_", StringComparison.Ordinal);
-                    if (colliders.Count > 0 && !ours && mesh.isReadable)
+                    if (trim && !ours && mesh.isReadable)
                     {
                         string key = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount;
                         if (!trimCache.TryGetValue(key, out var t))
                         {
-                            t = Trim(mesh, toWorld * r.transform.localToWorldMatrix, colliders);
+                            var toBound = MeshBridge.ToAffine(door.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
+                            var clipped = door.Bound.Clip(MeshBridge.FromMesh(mesh), toBound, out int n);
+                            t = clipped == null ? null : n == 0 ? mesh : MeshBridge.ToMesh(clipped, mesh.name + " (inside the hull)");
                             trimCache[key] = t;
                         }
                         if (t == null) { dropped++; continue; }
@@ -156,7 +152,8 @@ namespace SeamlessIVA
                     items.Add(new Item { T = r.transform, Go = r.gameObject, Skinned = smr, Mats = r.sharedMaterials, Baked = new Mesh() });
                 }
             }
-            Log.Info($"interior view of {Part.partInfo.name} ('{model.internalName}'): {items.Count} renderers, {trimmed} trimmed and {dropped} hidden at the hull (colliders: {colliders.Count})");
+            Log.Info($"interior view of {Part.partInfo.name} ('{model.internalName}'): {items.Count} renderers, " +
+                     (trim ? $"{trimmed} clipped and {dropped} hidden at the hull" : "not clipped"));
         }
 
         static bool IsMask(Renderer r)
@@ -171,43 +168,6 @@ namespace SeamlessIVA
             string p = t.name;
             for (var x = t.parent; x != null && x.GetComponent<InternalModel>() == null; x = x.parent) p = x.name + "/" + p;
             return p;
-        }
-
-        /// <summary>Removes triangles with a corner outside all the part's colliders (2 cm leeway).
-        /// Returns the mesh itself if nothing sticks out, null if everything does.</summary>
-        static Mesh Trim(Mesh mesh, Matrix4x4 toWorld, List<Collider> colliders)
-        {
-            var verts = mesh.vertices;
-            var inside = new bool[verts.Length];
-            int insideCount = 0;
-            for (int i = 0; i < verts.Length; i++)
-            {
-                Vector3 p = toWorld.MultiplyPoint3x4(verts[i]);
-                foreach (var c in colliders)
-                {
-                    if ((c.ClosestPoint(p) - p).sqrMagnitude < 0.0004f) { inside[i] = true; insideCount++; break; }
-                }
-            }
-            if (insideCount == verts.Length) return mesh;
-            if (insideCount == 0) return null;
-            var copy = UnityEngine.Object.Instantiate(mesh);
-            copy.name = mesh.name + " (trimmed)";
-            int kept = 0;
-            for (int s = 0; s < mesh.subMeshCount; s++)
-            {
-                var tris = mesh.GetTriangles(s);
-                var keep = new List<int>(tris.Length);
-                for (int t = 0; t + 2 < tris.Length; t += 3)
-                {
-                    if (inside[tris[t]] && inside[tris[t + 1]] && inside[tris[t + 2]])
-                    {
-                        keep.Add(tris[t]); keep.Add(tris[t + 1]); keep.Add(tris[t + 2]);
-                    }
-                }
-                kept += keep.Count;
-                copy.SetTriangles(keep, s);
-            }
-            return kept == 0 ? null : copy;
         }
 
         Matrix4x4 InternalToWorld()

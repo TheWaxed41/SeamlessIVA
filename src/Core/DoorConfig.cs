@@ -74,6 +74,7 @@ namespace SeamlessIVA.Core
             sh.DepthOut = Num(get, "depthOut", sh.DepthOut);
             sh.DepthIn = Num(get, "depthIn", sh.DepthIn);
             sh.MinFacing = Num(get, "minFacing", sh.MinFacing);
+            sh.SearchDepth = Num(get, "searchDepth", sh.SearchDepth);
             sh.LeafThickness = Num(get, "leafThickness", sh.LeafThickness);
             sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
             if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
@@ -86,7 +87,8 @@ namespace SeamlessIVA.Core
             iv.HingeA = sh.HingeA;
             iv.HingeB = sh.HingeB;
             iv.DepthOut = Num(get, "ivaDepthOut", 0.1);
-            iv.DepthIn = Num(get, "ivaDepthIn", 0.3);
+            iv.DepthIn = Num(get, "ivaDepthIn", 0.15);
+            iv.SearchDepth = sh.SearchDepth;
             iv.MinFacing = Num(get, "ivaMinFacing", sh.MinFacing);
             iv.LeafThickness = Num(get, "ivaLeafThickness", 0);
             iv.JambDepth = Num(get, "ivaJambDepth", 0);

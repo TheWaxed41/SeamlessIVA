@@ -20,10 +20,14 @@ namespace SeamlessIVA.Core
         public List<V2> Outline = new List<V2>();
         /// <summary>Two points on the hinge line in (u, v); usually on one side of the outline.</summary>
         public V2 HingeA, HingeB;
-        /// <summary>Only surfaces between w = -DepthIn and w = +DepthOut are cut.</summary>
-        public double DepthOut = 0.15, DepthIn = 0.15;
+        /// <summary>Only surfaces between DepthIn below and DepthOut above the reference surface are cut (the hull's
+        /// outer surface, followed over its curve; for the inside, the outside's).</summary>
+        public double DepthOut = 0.15, DepthIn = 0.1;
+        /// <summary>How far below the door plane to look for the hull's outer surface (a curved hull falls away
+        /// from the plane towards the door's edges).</summary>
+        public double SearchDepth = 0.4;
         /// <summary>Triangles facing the door's normal less than this (cosine) are left alone.</summary>
-        public double MinFacing = -0.3;
+        public double MinFacing = -2;
         /// <summary>Thickness of the door leaf (back face and edge); 0 = no back or edge.</summary>
         public double LeafThickness = 0.03;
         /// <summary>Depth of the frame lining the hole, inwards from the surface; 0 = no frame.</summary>

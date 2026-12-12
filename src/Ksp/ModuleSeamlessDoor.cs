@@ -30,7 +30,11 @@ namespace SeamlessIVA
         InternalModel shellFor;
         bool shellTried;
         V3 hingeA, hingeB;
+        SurfaceMap skin;
         bool haveHinge;
+        /// <summary>A convex shape round the part's outside (door coordinates, i.e. <see cref="ModelRoot"/>'s
+        /// space): interiors drawn from outside are clipped to it.</summary>
+        internal ConvexBound Bound;
         DoorSounds sounds;
 
         /// <summary>A door leaf's pivot and the local axis it turns about.</summary>
@@ -45,6 +49,8 @@ namespace SeamlessIVA
             public Mesh Hull, Leaf, Jamb;
             public Vector3 Hinge, Axis;
             public V3 HingePartA, HingePartB;
+            public SurfaceMap Skin;
+            public ConvexBound Bound;
             public string Problem;
         }
 
@@ -182,7 +188,14 @@ namespace SeamlessIVA
                     else
                     {
                         var toPart = MeshBridge.ToAffine(root.worldToLocalMatrix * t.localToWorldMatrix);
-                        cut = Cut(MeshBridge.FromMesh(mf.sharedMesh), toPart, Config.Shape, CutFacing.Outward, null, null, key);
+                        var data = MeshBridge.FromMesh(mf.sharedMesh);
+                        cut = Cut(data, toPart, Config.Shape, CutFacing.Outward, null, null, null, key);
+                        if (cut.Problem == null)
+                        {
+                            var pts = new List<V3>(data.VertexCount);
+                            foreach (var p in data.Positions) pts.Add(toPart.Point(p));
+                            cut.Bound = new ConvexBound(pts);
+                        }
                     }
                     cache[key] = cut;
                     if (cut.Problem != null) Log.Warn($"{part.partInfo.name} door '{doorName}': {cut.Problem}; left off");
@@ -192,6 +205,8 @@ namespace SeamlessIVA
                 {
                     hingeA = cut.HingePartA;
                     hingeB = cut.HingePartB;
+                    skin = cut.Skin;
+                    Bound = cut.Bound;
                     haveHinge = true;
                 }
                 mf.sharedMesh = cut.Hull;
@@ -212,10 +227,11 @@ namespace SeamlessIVA
             return r;
         }
 
-        static CutMeshes Cut(MeshData mesh, Affine toPart, DoorShape shape, CutFacing facing, V3? ha, V3? hb, string key)
+        static CutMeshes Cut(MeshData mesh, Affine toPart, DoorShape shape, CutFacing facing, V3? ha, V3? hb,
+                             SurfaceMap reference, string key)
         {
             var started = DateTime.UtcNow;
-            var r = HullCutter.Cut(mesh, toPart, shape, facing, ha, hb);
+            var r = HullCutter.Cut(mesh, toPart, shape, facing, ha, hb, reference);
             if (!r.Ok) return new CutMeshes { Problem = r.Problem };
             var c = new CutMeshes
             {
@@ -226,9 +242,10 @@ namespace SeamlessIVA
                 Axis = MeshBridge.V(r.HingeAxis),
                 HingePartA = r.HingePartA,
                 HingePartB = r.HingePartB,
+                Skin = r.Skin,
             };
             Log.Info($"cut {key}: {r.TrianglesCut} triangles cut, door {r.LeafTriangles} (+{r.Leaf.TriangleCount - r.LeafTriangles} back/edge), " +
-                     $"frame {r.Jamb?.TriangleCount ?? 0}, surface {r.CenterW:0.000} m off the door plane, " +
+                     $"frame {r.Jamb?.TriangleCount ?? 0}, surface {r.CenterW:0.000} m off the door plane, {r.Residue} left in the opening, " +
                      $"{(DateTime.UtcNow - started).TotalMilliseconds:0} ms");
             return c;
         }
@@ -309,7 +326,7 @@ namespace SeamlessIVA
                     else
                     {
                         var toDoor = MeshBridge.ToAffine(partToDoor * internalToPart * shellFor.transform.worldToLocalMatrix * t.localToWorldMatrix);
-                        cut = Cut(MeshBridge.FromMesh(mf.sharedMesh), toDoor, Config.IvaShape, CutFacing.Inward, hingeA, hingeB, key);
+                        cut = Cut(MeshBridge.FromMesh(mf.sharedMesh), toDoor, Config.IvaShape, CutFacing.Inward, hingeA, hingeB, skin, key);
                     }
                     cache[key] = cut;
                     if (cut.Problem != null) Log.Warn($"{part.partInfo.name} door '{doorName}' (inside): {cut.Problem}");

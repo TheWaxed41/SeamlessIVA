@@ -1,5 +1,6 @@
 """Blender side of tools/doorpreview.py: the stock model with its hull meshes swapped for the cut pieces."""
 import json
+import os
 import math
 import sys
 
@@ -9,6 +10,41 @@ import mathutils
 
 def u2b(v):
     return mathutils.Vector((v[0], v[2], v[1]))
+
+
+def simple_textures():
+    """Give each material a plain node tree (its main texture straight in) that Workbench shows, and turn KSP's
+    upside-down DDS images the right way up."""
+    import numpy as np
+    flipped = set()
+    for m in bpy.data.materials:
+        if not m.use_nodes:
+            continue
+        imgs = [n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image]
+        main = [i for i in imgs if not any(i.name.lower().endswith(x) for x in ("_n", "nrm", "_normal", "glow", "emissive", "_gw", "_w_n"))]
+        if not main:
+            continue
+        if os.environ.get("SIVA_TEX") == "normal":
+            main = [i for i in imgs if i.name.lower().endswith("_n") or "nrm" in i.name.lower() or "normal" in i.name.lower()] or main
+        img = main[0]
+        if os.environ.get("SIVA_FLIP", "1") == "1" and img.name not in flipped and img.filepath.lower().endswith(".dds"):
+            w, h = img.size
+            px = np.empty(w * h * 4, dtype=np.float32)
+            img.pixels.foreach_get(px)
+            img.pixels.foreach_set(px.reshape(h, w, 4)[::-1].ravel())
+            img.pack()  # the render must use the changed pixels, not reload the file
+            flipped.add(img.name)
+        img.alpha_mode = "NONE"  # KSP keeps specular or emissive masks in alpha, not transparency
+        nt = m.node_tree
+        nt.nodes.clear()
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        bsdf = nt.nodes.new("ShaderNodeBsdfDiffuse")
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Color"])
+        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+        nt.nodes.active = tex
+        m.blend_method = "OPAQUE"
 
 
 def main():
@@ -39,6 +75,8 @@ def main():
 
     result = json.load(open(spec["result"])) if spec["result"] else {"pieces": []}
     for piece in result["pieces"]:
+        if spec.get("noHull") and not piece["iva"]:
+            continue
         base = piece["name"].rsplit("_", 1)[0]
         src = originals.get((base, piece["iva"]))
         mesh = bpy.data.meshes.new(piece["name"])
@@ -68,6 +106,8 @@ def main():
             ob.data.materials.clear()
             ob.data.materials.append(m)
 
+    if not spec.get("solid"):
+        simple_textures()
     for m in bpy.data.materials:
         m.use_backface_culling = True
   # as in KSP: single-sided surfaces
@@ -75,7 +115,10 @@ def main():
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
     scene.display.shading.color_type = "MATERIAL" if spec.get("solid") else "TEXTURE"
-    scene.display.shading.show_cavity = True
+    scene.display.shading.show_cavity = bool(spec.get("solid"))
+    if not spec.get("solid"):
+        scene.display.shading.light = "FLAT"
+        scene.view_settings.exposure = float(spec.get("exposure", 0.6))
     scene.display.shading.show_backface_culling = True
     scene.render.resolution_x = scene.render.resolution_y = 800
     cam_data = bpy.data.cameras.new("cam")

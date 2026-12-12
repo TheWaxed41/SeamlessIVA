@@ -30,8 +30,103 @@ namespace SeamlessIVA.Tests
             ShellCut();
             MotionTests();
             ConfigTests();
+            DeepCurveCut();
+            ShellNearHullOnly();
+            BoundTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
+        }
+
+        static MeshData Merge(MeshData a, MeshData b)
+        {
+            var m = a.Clone();
+            int off = m.VertexCount;
+            m.Positions.AddRange(b.Positions);
+            m.Normals?.AddRange(b.Normals);
+            m.Uv?.AddRange(b.Uv);
+            m.Tangents?.AddRange(b.Tangents);
+            foreach (var i in b.Submeshes[0]) m.Submeshes[0].Add(i + off);
+            return m;
+        }
+
+        static MeshData Shifted(MeshData g, double dz)
+        {
+            var m = g.Clone();
+            for (int i = 0; i < m.Positions.Count; i++) m.Positions[i] = m.Positions[i] + new V3(0, 0, dz);
+            return m;
+        }
+
+        static void DeepCurveCut()
+        {
+            // a hull curving away from the door plane by 20 cm at the door's sides (more than DepthIn below the
+            // plane), as the Mk1 pod's does: the whole door must still come out, following the surface
+            var grid = Grid(2, 40, (x, y) => -0.3 + x * x);
+            var shape = Square(0.45);
+            shape.Center = new V3(0, 0, -0.3);
+            var r = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok, "deep curve cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            Check(r.Residue == 0, "nothing of the curved door left in the hole (" + r.Residue + ")");
+            Near(r.Skin.W(0.45, 0), -0.2025, 0.01, "surface map follows the curve");
+            // the jamb's outer edge sits on the surface at the door's sides too
+            double worst = 0;
+            foreach (var p in r.Jamb.Positions)
+            {
+                double d = p.Z - (-0.3 + p.X * p.X);
+                if (d < 0.01) worst = Math.Max(worst, Math.Abs(d));
+            }
+            Check(worst < 0.006, "deep jamb follows the curve (" + worst + ")");
+        }
+
+        static void ShellNearHullOnly()
+        {
+            // outside hull at z = 0 (facing -z); inside: a shell wall 1 cm in (facing +z, the cabin) and a dashboard
+            // plate 20 cm in, partly inside the door's outline: the inside cut takes the wall and leaves the plate
+            var hull = Grid(2, 10);
+            var outside = HullCutter.Cut(hull, Affine.Identity, Square(0.35), CutFacing.Outward);
+            Check(outside.Ok, "outside cut for the shell test: " + outside.Problem);
+            if (!outside.Ok) return;
+            var wall = Shifted(Grid(2, 10), 0.01);
+            foreach (var t in wall.Submeshes)
+                for (int i = 0; i + 2 < t.Count; i += 3) { int x = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = x; }
+            var dash = Shifted(Grid(0.4, 4), 0.2);
+            var iva = Merge(wall, dash);
+            int dashTris = dash.TriangleCount;
+            var shape = Square(0.35);
+            shape.LeafThickness = 0;
+            shape.DepthIn = 0.06;
+            var r = HullCutter.Cut(iva, Affine.Identity, shape, CutFacing.Inward, outside.HingePartA, outside.HingePartB, outside.Skin);
+            Check(r.Ok, "shell cut near the hull ok: " + r.Problem);
+            if (!r.Ok) return;
+            Near(Area3(r.Leaf), 0.49, 1e-9, "the inner door is the wall's piece only");
+            // all the dashboard's triangles are still in the "hull" (untouched)
+            int off = wall.VertexCount, left = 0;
+            var tris = r.Hull.Submeshes[0];
+            for (int i = 0; i + 2 < tris.Count; i += 3)
+                if (tris[i] >= off && tris[i] < off + dash.VertexCount) left++;
+            Check(left == dashTris, "the dashboard is left alone (" + left + " of " + dashTris + ")");
+        }
+
+        static void BoundTests()
+        {
+            var cube = new List<V3>();
+            for (int i = 0; i < 8; i++) cube.Add(new V3((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5));
+            var bound = new ConvexBound(cube);
+            Check(bound.Contains(new V3(0.49, 0.49, 0.49)), "bound holds the cube");
+            Check(!bound.Contains(new V3(0.7, 0, 0)), "bound is tight enough");
+            var inside = Shifted(Grid(0.6, 3), 0);
+            Check(bound.Clip(inside, Affine.Identity, out _) == inside, "a mesh inside comes back as it is");
+            Check(bound.Clip(Shifted(Grid(0.4, 2), 2), Affine.Identity, out _) == null, "a mesh outside goes");
+            // a plate from x = -0.4 to 0.9: clipped near the cube's face, the rest untouched
+            var plate = Grid(1.3, 13);
+            for (int i = 0; i < plate.Positions.Count; i++) plate.Positions[i] = plate.Positions[i] + new V3(0.25, 0, 0);
+            var c = bound.Clip(plate, Affine.Identity, out int n);
+            Check(c != null && n > 0, "plate clipped");
+            if (c == null) return;
+            double maxX = double.MinValue, minX = double.MaxValue;
+            foreach (var t in c.Submeshes[0]) { maxX = Math.Max(maxX, c.Positions[t].X); minX = Math.Min(minX, c.Positions[t].X); }
+            Check(maxX > 0.5 && maxX < 0.62, "clipped at the cube's face (" + maxX + ")");
+            Near(minX, -0.4, 1e-9, "the inside part untouched");
         }
 
         static void ConfigTests()
@@ -199,7 +294,7 @@ namespace SeamlessIVA.Tests
             // back face: same area, facing +z, 3 cm behind
             Near(Area3(r.Leaf) - leafFront, 0.49 + 4 * 0.7 * 0.03, 1e-6, "leaf back + edge area");
             // frame: 4 walls 0.7 x (0.12 + 0.002)
-            Near(Area3(r.Jamb), 4 * 0.7 * 0.122, 1e-6, "jamb area");
+            Near(Area3(r.Jamb), 4 * 0.7 * 0.119, 1e-6, "jamb area");
             Check(JambFacesInward(r.Jamb), "jamb faces the hole's middle");
             // hinge along the left edge (x = -0.35), and turning by +angle moves the door to -z (outwards)
             Near(r.HingePoint.X, -0.35, 1e-6, "hinge x");
