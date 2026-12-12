@@ -33,6 +33,7 @@ namespace SeamlessIVA.Tests
             DeepCurveCut();
             IslandCut();
             SideOnFaces();
+            LoftedFrame();
             ShellNearHullOnly();
             BoundTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
@@ -221,6 +222,44 @@ namespace SeamlessIVA.Tests
             bool threw = false;
             try { DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null); } catch (FormatException) { threw = true; }
             Check(threw, "bad hinge refused");
+            values["hinge"] = "left";
+
+            values["title"] = "left hatch"; values["attachNode"] = "top"; values["ivaHatchHinge"] = "Right"; values["ivaHatchAngle"] = "-90";
+            values["jambInner"] = "-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2";
+            c = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
+            Check(c.Title == "left hatch" && c.AttachNode == "top", "title and attach node");
+            Check(c.IvaHatch == "auto" && c.IvaHatchHinge == "right", "inside hatch defaults and hinge");
+            Near(c.IvaHatchAngle, -90, 1e-9, "inside hatch angle");
+            Check(c.Shape.JambInner != null && c.Shape.JambInner.Count == 4, "frame's inner outline");
+            values["ivaHatchHinge"] = "middle";
+            threw = false;
+            try { DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null); } catch (FormatException) { threw = true; }
+            Check(threw, "bad inside hatch hinge refused");
+        }
+
+        static void LoftedFrame()
+        {
+            // a frame from a 0.7 m square hole to a 0.2 m square 0.3 m in, offset 5 cm to the right
+            var shape = Square(0.35);
+            shape.JambDepth = 0.3;
+            shape.JambInner = new List<V2> { new V2(-0.05, -0.1), new V2(0.15, -0.1), new V2(0.15, 0.1), new V2(-0.05, 0.1) };
+            var r = HullCutter.Cut(Grid(2, 10), Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok && r.Jamb != null, "lofted frame cut: " + r.Problem);
+            if (!r.Ok || r.Jamb == null) return;
+            int deep = 0, onInner = 0, onOuter = 0;
+            foreach (var p in r.Jamb.Positions)
+            {
+                // hull at z = 0 facing -z: inside is +z
+                if (p.Z > 0.2)
+                {
+                    deep++;
+                    Near(p.Z, 0.3, 1e-6, "inner end at the frame's depth");
+                    if (Math.Abs(Math.Max(Math.Abs(p.X - 0.05), Math.Abs(p.Y)) - 0.1) < 1e-6) onInner++;
+                }
+                else if (Math.Abs(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) - 0.35) < 1e-6) onOuter++;
+            }
+            Check(deep > 0 && onInner == deep, "inner end on the inner outline (" + onInner + " of " + deep + ")");
+            Check(onOuter > 0, "outer end on the hole");
         }
 
         // ---------------------------------------------------------------- helpers

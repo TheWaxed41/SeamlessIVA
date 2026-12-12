@@ -1,5 +1,22 @@
 # SeamlessIVA changelog
 
+## 0.2.4
+
+- End hatches: doors on the ends of cockpits and cabins (and the tops of the Mk1 and Mk1-3 pods and the Mk1
+  Lander Can), used while nothing is attached there. With a part attached, the door stays shut, its buttons go away
+  and FreeIVA's own hatch is the way through.
+- The Mk1 Inline Cockpit's canopy opens (hinged at its rear), and the Mk1 Crew Cabin has its end hatches.
+- FreeIVA's hatch just inside a door now swings with it, with or without Harmony (it stayed shut without Harmony):
+  as one thick door where it is close behind, or inwards on its own hinge where it is deep in the part.
+- The door's frame now runs from the hatch on the hull to the hatch inside, so there are no gaps at the edges to see
+  through the back of the cabin wall.
+- Doors follow the hatches painted on the parts, round corners and all (they were too square), traced from the
+  parts' own textures.
+- Doors hinge on the side opposite the handle of the hatch inside (the Mk1 Cockpit's on its front edge).
+- Each door has its own part-menu buttons and actions, named for it: "Open left hatch", "Close front hatch",
+  "Open canopy".
+- A toolbar button opens SeamlessIVA's settings: for now, whether the editor shows the cabin through open doors.
+
 ## 0.2.3
 
 - Doors on 13 more crewed parts: the PPD-12 Cupola, PPD-10 Hitchhiker, Mk1 Lander Can, both Mk2 Lander Cans (the

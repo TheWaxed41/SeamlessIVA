@@ -31,58 +31,6 @@ namespace SeamlessIVA
             }
         }
 
-        /// <summary>FreeIVA's EVA hatch for an airlock in the part's interior (null if none, or no interior).</summary>
-        public static InternalModule FindHatch(Part part, string airlockName)
-        {
-            var model = part != null ? part.internalModel : null;
-            if (model == null) return null;
-            foreach (var prop in model.props)
-                foreach (var m in prop.internalModules)
-                    if (m is FreeIvaHatch h && h.CanEVA && h.AirlockTransform != null
-                        && (string.IsNullOrEmpty(airlockName) || h.AirlockTransform.name == airlockName))
-                        return h;
-            return null;
-        }
-
-        static readonly System.Reflection.FieldInfo doorField =
-            typeof(FreeIvaHatch).GetField("m_doorTransform", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-
-        /// <summary>Shows an EVA hatch open or closed, as the inside of an outside door that is opening or closing.
-        /// Only its look changes (its animation, or its door hidden): FreeIVA's own opening of an EVA hatch is going
-        /// EVA, and its state is left alone, so using the hatch still goes EVA as before.</summary>
-        public static void SetHatchOpen(InternalModule module, bool open)
-        {
-            if (!(module is FreeIvaHatch h)) return;
-            if (h.HasAnimation && h.m_animationComponent[h.openAnimationName] is AnimationState state)
-            {
-                var anim = h.m_animationComponent;
-                anim.wrapMode = WrapMode.ClampForever;
-                if (open && state.normalizedTime <= 0) state.normalizedTime = 0;
-                if (!open && state.normalizedTime >= h.openAnimationLimit) state.normalizedTime = h.openAnimationLimit;
-                state.speed = open ? 1 : -1;
-                state.enabled = true;
-                anim.Play(h.openAnimationName);
-                h.StartCoroutine(StopAt(state, open ? h.openAnimationLimit : 0, open));
-            }
-            else if (doorField?.GetValue(h) is Transform door)
-            {
-                door.gameObject.SetActive(!open);
-            }
-            h.HideOnOpen(open, false);
-        }
-
-        static System.Collections.IEnumerator StopAt(AnimationState state, float end, bool opening)
-        {
-            while (state != null && (opening ? state.normalizedTime < end : state.normalizedTime > end))
-            {
-                if (opening != state.speed > 0) yield break; // turned round by a later call
-                yield return null;
-            }
-            if (state == null) yield break;
-            state.normalizedTime = end;
-            state.speed = 0;
-        }
-
         public static KeyCode HatchKey => FreeIva.Settings.OpenHatchKey;
         public static KeyCode ModifierKey => FreeIva.Settings.ModifierKey;
 

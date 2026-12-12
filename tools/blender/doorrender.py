@@ -12,6 +12,54 @@ def u2b(v):
     return mathutils.Vector((v[0], v[2], v[1]))
 
 
+C = mathutils.Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # Unity <-> Blender (swap y, z)
+
+
+def u2b_matrix(rows):
+    return C @ mathutils.Matrix(rows) @ C
+
+
+def base_name(ob):
+    return ob.name.split(".")[0].split("\u2227")[0]
+
+
+def import_props(spec):
+    """The interior's props, each placed as the game places it, and the inside hatch turned with the door."""
+    swing = spec.get("swing")
+    for pr in spec.get("props") or []:
+        before = set(bpy.data.objects)
+        try:
+            bpy.ops.import_object.ksp_mu(filepath=pr["mu"])
+        except Exception as e:  # a prop the importer can't read: leave it out
+            print("prop not imported:", pr["mu"], e)
+            continue
+        new = [o for o in bpy.data.objects if o not in before]
+        place = u2b_matrix(pr["m"])
+        for ob in new:
+            low = ob.name.lower()
+            if ob.type == "MESH" and (("col" in low and "color" not in low) or "mask" in low or base_name(ob) in
+                                      ("cutout", "tube", "flange", "shellCollider", "windowMask")
+                                      or "blocked" in low or "collider" in low):
+                ob.hide_render = True
+            if ob.parent is None:
+                ob.matrix_world = place @ ob.matrix_world
+        if swing and pr.get("prop") == swing["prop"]:
+            # the prop's own open animation would put the door back at render time (in the game, LateUpdate
+            # poses it after animations)
+            for ob in new:
+                if ob.animation_data:
+                    ob.animation_data_clear()
+            bpy.context.view_layer.update()
+            for ob in new:
+                if base_name(ob) == swing["door"] and (ob.parent is None or base_name(ob.parent) != swing["door"]):
+                    ob.matrix_world = u2b_matrix(swing["rot"]) @ ob.matrix_world
+                    bpy.context.view_layer.update()
+                    if os.environ.get("SIVA_HIDE_DOOR"):
+                        for o in [ob] + list(ob.children_recursive):
+                            o.hide_render = True
+    bpy.context.view_layer.update()
+
+
 def simple_textures():
     """Give each material a plain node tree (its main texture straight in) that Workbench shows, and turn KSP's
     upside-down DDS images the right way up."""
@@ -69,9 +117,12 @@ def main():
             low = ob.name.lower()
             if ob.type == "MESH" and (("col" in low and "color" not in low) or "mask" in low):
                 ob.hide_render = True
+            if not iva and spec.get("noHull") and ob.type == "MESH":
+                ob.hide_render = True
             if iva and spec.get("hideIvaProps") and ob.type == "MESH" and base not in spec["hide"]:
                 ob.hide_render = True
     bpy.context.view_layer.update()
+    import_props(spec)
 
     result = json.load(open(spec["result"])) if spec["result"] else {"pieces": []}
     for piece in result["pieces"]:
@@ -120,7 +171,7 @@ def main():
         scene.display.shading.light = "FLAT"
         scene.view_settings.exposure = float(spec.get("exposure", 0.6))
     scene.display.shading.show_backface_culling = True
-    scene.render.resolution_x = scene.render.resolution_y = 800
+    scene.render.resolution_x = scene.render.resolution_y = int(spec.get("res", 800))
     cam_data = bpy.data.cameras.new("cam")
     cam_data.angle = math.radians(spec["fov"])
     cam_data.clip_start = 0.01
@@ -149,10 +200,11 @@ def main():
                 bpy.ops.mesh.primitive_cylinder_add(radius=0.0012 if i else 0.0025, depth=L, location=p,
                                                     rotation=other.to_track_quat("Z", "Y").to_euler())
                 bpy.context.object.data.materials.append(gm)
-    marks = spec.get("marks") or []
-    if marks:
-        mm = bpy.data.materials.new("marks")
-        mm.diffuse_color = (1, 0.1, 0.1, 1)
+    for key, colour in (("marks", (1, 0.1, 0.1, 1)), ("marks2", (0.1, 0.9, 0.1, 1))):
+      marks = spec.get(key) or []
+      if marks:
+        mm = bpy.data.materials.new(key)
+        mm.diffuse_color = colour
         for i, p in enumerate(marks):
             a, b = u2b(p), u2b(marks[(i + 1) % len(marks)])
             mid, d = (a + b) / 2 - fwd * 0.4, (b - a)

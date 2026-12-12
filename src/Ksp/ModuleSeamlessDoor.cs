@@ -36,11 +36,19 @@ namespace SeamlessIVA
         /// space): interiors drawn from outside are clipped to it.</summary>
         internal ConvexBound Bound;
         DoorSounds sounds;
-        // FreeIVA's hatch inside this door, opened and closed with it
-        InternalModule linkedHatch;
-        InternalModel linkedFor;
-        bool linkedOpen, linkFailed;
-        float linkCheck;
+        // the hinge in door (ModelRoot) space; the axis turns the door open for positive angles
+        V3 hingePointDoor, hingeAxisDoor;
+        // the inside hatch (an interior prop's door) swinging with this door
+        InternalModel hatchFor;
+        bool hatchTried;
+        Transform hatchDoor;
+        Matrix4x4 hatchBase;           // the hatch door's pose at rest, in the interior's space
+        Vector3 hatchPivot, hatchAxis; // in the interior's space
+        float hatchScale = 1;          // its angle per degree of the outside door's
+        bool hatchMoved;
+        // an attach node over this door (an end hatch): something attached there keeps it shut
+        bool blocked;
+        float blockCheck;
 
         /// <summary>A door leaf's pivot and the local axis it turns about.</summary>
         class Swing
@@ -63,6 +71,8 @@ namespace SeamlessIVA
         static readonly HashSet<string> warned = new HashSet<string>();
 
         public bool WantOpen => Motion.WantOpen;
+        /// <summary>A part is attached over this door: it stays shut (FreeIVA's hatch is the way through).</summary>
+        public bool Blocked => blocked;
         public bool IsAjar => Motion.Position > 0 || Motion.WantOpen;
 
         // ------------------------------------------------------------------ PAW and action groups
@@ -84,7 +94,7 @@ namespace SeamlessIVA
 
         public void SetOpen(bool open)
         {
-            if (!Working) return;
+            if (!Working || (open && blocked)) return;
             var e = Motion.Request(open);
             doorOpen = Motion.WantOpen;
             sounds?.Play(e);
@@ -93,8 +103,8 @@ namespace SeamlessIVA
 
         void UpdateEvents()
         {
-            Events["OpenDoor"].active = Working && !Motion.WantOpen;
-            Events["CloseDoor"].active = Working && Motion.WantOpen;
+            Events["OpenDoor"].active = Working && !blocked && !Motion.WantOpen;
+            Events["CloseDoor"].active = Working && !blocked && Motion.WantOpen;
             Actions["ToggleAction"].active = Actions["OpenAction"].active = Actions["CloseAction"].active = Working;
         }
 
@@ -122,18 +132,19 @@ namespace SeamlessIVA
             }
             if (Working)
             {
-                foreach (var e in new[] { "OpenDoor", "CloseDoor" })
-                {
-                    Events[e].guiName = Events[e].guiName.Replace("hatch", DoorLabel);
-                }
+                string title = Config.Title;
+                Events["OpenDoor"].guiName = "Open " + title;
+                Events["CloseDoor"].guiName = "Close " + title;
+                Actions["ToggleAction"].guiName = "Toggle " + title;
+                Actions["OpenAction"].guiName = "Open " + title;
+                Actions["CloseAction"].guiName = "Close " + title;
+                CheckBlocked(true);
                 sounds = new DoorSounds(part.gameObject);
                 All.Add(this);
                 Pose();
             }
             UpdateEvents();
         }
-
-        string DoorLabel => doorName == "hatch" || doorName == "door" ? "hatch" : doorName + " hatch";
 
         public void OnDestroy()
         {
@@ -210,6 +221,9 @@ namespace SeamlessIVA
                 {
                     hingeA = cut.HingePartA;
                     hingeB = cut.HingePartB;
+                    var toDoor = MeshBridge.ToAffine(root.worldToLocalMatrix * t.localToWorldMatrix);
+                    hingePointDoor = toDoor.Point(MeshBridge.V(cut.Hinge));
+                    hingeAxisDoor = toDoor.Vector(MeshBridge.V(cut.Axis)).Normalized();
                     skin = cut.Skin;
                     Bound = cut.Bound;
                     haveHinge = true;
@@ -296,9 +310,12 @@ namespace SeamlessIVA
 
         // ------------------------------------------------------------------ the IVA shell
 
+        /// <summary>The part's interior: stock's (flight), or one made to be seen in the editor.</summary>
+        internal InternalModel Interior => part.internalModel != null ? part.internalModel : EditorInteriors.Of(part);
+
         void CutShell()
         {
-            shellFor = part.internalModel;
+            shellFor = Interior;
             shellSwings.Clear();
             shellTried = true;
             if (shellFor == null || Config.IvaMeshes.Count == 0 || !haveHinge) return;
@@ -348,9 +365,11 @@ namespace SeamlessIVA
         public void Update()
         {
             if (!Working) return;
+            CheckBlocked(false);
             var e = Motion.Step(Time.deltaTime);
             sounds?.Play(e);
-            if (HighLogic.LoadedSceneIsFlight && (part.internalModel != shellFor || !shellTried))
+            bool scene = HighLogic.LoadedSceneIsFlight || HighLogic.LoadedSceneIsEditor;
+            if (scene && (Interior != shellFor || !shellTried))
             {
                 try { CutShell(); }
                 catch (Exception ex)
@@ -360,28 +379,144 @@ namespace SeamlessIVA
                 }
             }
             Pose();
-            if (HighLogic.LoadedSceneIsFlight && FreeIvaPatches.Installed && !linkFailed) SyncHatch();
         }
 
-        void SyncHatch()
+        public void LateUpdate()
         {
-            if (part.internalModel != linkedFor)
+            // after animations, which would put FreeIVA's hatch back where its own animation has it
+            if (!Working) return;
+            try { PoseHatch(); }
+            catch (Exception ex)
             {
-                linkCheck -= Time.deltaTime;
-                if (linkCheck > 0) return;
-                linkCheck = 1f;
-                linkedFor = part.internalModel;
-                linkedHatch = null;
-                try { linkedHatch = FreeIvaPatches.FindHatch(part, Config.AirlockName); }
-                catch (Exception e) { linkFailed = true; Log.Error("FreeIVA hatch lookup: " + e.Message); return; }
-                linkedOpen = !Motion.WantOpen; // sync it now
+                Log.Error($"{part.partInfo.name} door '{doorName}' (inside hatch): {ex.Message}");
+                hatchDoor = null;
+                Config.IvaHatch = "none";
             }
-            if (linkedHatch == null || linkedOpen == Motion.WantOpen) return;
-            // the inside hatch starts opening with the door and closes once the door is nearly shut
-            if (!Motion.WantOpen && Motion.Position > 0.15) return;
-            linkedOpen = Motion.WantOpen;
-            try { FreeIvaPatches.SetHatchOpen(linkedHatch, linkedOpen); }
-            catch (Exception e) { linkFailed = true; Log.Error("FreeIVA hatch: " + e.Message); }
+        }
+
+        void CheckBlocked(bool now)
+        {
+            if (Config == null || Config.AttachNode.Length == 0) return;
+            blockCheck -= Time.deltaTime;
+            if (!now && blockCheck > 0) return;
+            blockCheck = 0.25f;
+            var node = part.FindAttachNode(Config.AttachNode);
+            bool b = node != null && node.attachedPart != null;
+            if (b == blocked && !now) return;
+            blocked = b;
+            if (blocked && (Motion.WantOpen || Motion.Position > 0))
+            {
+                Motion.Set(false); // something attached over an open end door: it shuts at once
+                doorOpen = false;
+            }
+            UpdateEvents();
+        }
+
+        // ------------------------------------------------------------------ the inside hatch
+
+        /// <summary>Finds the interior prop whose door swings with this one, and where it turns.</summary>
+        void LinkHatch(InternalModel model)
+        {
+            hatchFor = model;
+            hatchTried = true;
+            hatchDoor = null;
+            hatchMoved = false;
+            if (model == null || !haveHinge || Config.IvaHatch == "none") return;
+            // door (ModelRoot) space -> part space -> the interior's space
+            Matrix4x4 doorToPart = part.transform.worldToLocalMatrix * ModelRoot.localToWorldMatrix;
+            Matrix4x4 partToModel = Matrix4x4.Rotate(Quaternion.Inverse(MeshBridge.InternalToPart));
+            Matrix4x4 doorToModel = partToModel * doorToPart;
+            Matrix4x4 modelToDoor = doorToModel.inverse;
+            var shape = Config.Shape;
+            var mid = shape.OutlineCentroid;
+            Transform best = null;
+            float bestScore = float.MaxValue;
+            foreach (var prop in model.GetComponentsInChildren<InternalProp>(true))
+            {
+                if (Config.IvaHatch != "auto" && prop.propName != Config.IvaHatch) continue;
+                var door = FreeIvaLink.DoorOf(prop, Config.IvaHatchDoor);
+                if (door == null) continue;
+                Vector3 p = modelToDoor.MultiplyPoint3x4(model.transform.InverseTransformPoint(prop.transform.position));
+                shape.ToDoor(MeshBridge.V(p), out double u, out double v, out double w);
+                double lateral = Math.Sqrt((u - mid.X) * (u - mid.X) + (v - mid.Y) * (v - mid.Y));
+                if (Config.IvaHatch == "auto" && (lateral > 0.8 || w > 0.1 || w < -2.0)) continue;
+                float score = (float)(lateral + Math.Abs(w) * 0.25);
+                if (score < bestScore) { bestScore = score; best = door; }
+            }
+            if (best == null)
+            {
+                if (Config.IvaHatch != "auto") WarnOnce(Key("hatch:" + model.internalName), $"{part.partInfo.name} door '{doorName}': inside hatch '{Config.IvaHatch}' not found in '{model.internalName}'");
+                return;
+            }
+            hatchDoor = best;
+            hatchBase = model.transform.worldToLocalMatrix * best.localToWorldMatrix;
+            double full = double.IsNaN(Config.IvaHatchAngle) ? Config.OpenAngle : Config.IvaHatchAngle;
+            if (Config.IvaHatchHinge == "outer")
+            {
+                hatchPivot = doorToModel.MultiplyPoint3x4(MeshBridge.V(hingePointDoor));
+                hatchAxis = doorToModel.MultiplyVector(MeshBridge.V(hingeAxisDoor)).normalized;
+                hatchScale = (float)(full / Config.OpenAngle);
+                return;
+            }
+            // its own edge: the hatch door's extent in door coordinates
+            double minU = double.MaxValue, maxU = double.MinValue, minV = double.MaxValue, maxV = double.MinValue, sumW = 0;
+            int nW = 0;
+            foreach (var mf in best.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                var b = mf.sharedMesh.bounds;
+                Matrix4x4 toDoor = modelToDoor * model.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                for (int i = 0; i < 8; i++)
+                {
+                    var c = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    shape.ToDoor(MeshBridge.V(toDoor.MultiplyPoint3x4(c)), out double u, out double v, out double w);
+                    minU = Math.Min(minU, u); maxU = Math.Max(maxU, u); minV = Math.Min(minV, v); maxV = Math.Max(maxV, v);
+                    sumW += w; nW++;
+                }
+            }
+            if (nW == 0) { hatchDoor = null; return; }
+            double hw = sumW / nW;
+            V3 pa, pb;
+            switch (Config.IvaHatchHinge)
+            {
+                case "left": pa = shape.ToPart(minU, minV, hw); pb = shape.ToPart(minU, maxV, hw); break;
+                case "right": pa = shape.ToPart(maxU, minV, hw); pb = shape.ToPart(maxU, maxV, hw); break;
+                case "top": pa = shape.ToPart(minU, maxV, hw); pb = shape.ToPart(maxU, maxV, hw); break;
+                default: pa = shape.ToPart(minU, minV, hw); pb = shape.ToPart(maxU, minV, hw); break;
+            }
+            V3 axis = (pb - pa).Normalized();
+            // positive turns the hatch's middle outwards (along the door's normal)
+            V3 middle = shape.ToPart((minU + maxU) / 2, (minV + maxV) / 2, hw);
+            V3 turned = pa + V3.Rotate(middle - pa, axis, 0.3);
+            if (V3.Dot(turned - middle, shape.N) < 0) axis = -axis;
+            hatchPivot = doorToModel.MultiplyPoint3x4(MeshBridge.V(pa));
+            hatchAxis = doorToModel.MultiplyVector(MeshBridge.V(axis)).normalized;
+            hatchScale = (float)(full / Config.OpenAngle);
+        }
+
+        void PoseHatch()
+        {
+            var model = Interior;
+            if (model != hatchFor || !hatchTried)
+            {
+                if (hatchDoor != null && hatchFor != null && hatchMoved) RestHatch();
+                LinkHatch(model);
+            }
+            if (hatchDoor == null || hatchFor == null) return;
+            float angle = blocked ? 0 : (float)Motion.Angle * hatchScale;
+            if (angle == 0 && !hatchMoved) return; // at rest: leave it to FreeIVA
+            Matrix4x4 m = Matrix4x4.Translate(hatchPivot) * Matrix4x4.Rotate(Quaternion.AngleAxis(angle, hatchAxis))
+                          * Matrix4x4.Translate(-hatchPivot) * hatchBase;
+            Matrix4x4 world = hatchFor.transform.localToWorldMatrix * m;
+            hatchDoor.SetPositionAndRotation(world.MultiplyPoint3x4(Vector3.zero), world.rotation);
+            hatchMoved = angle != 0;
+        }
+
+        void RestHatch()
+        {
+            Matrix4x4 world = hatchFor.transform.localToWorldMatrix * hatchBase;
+            hatchDoor.SetPositionAndRotation(world.MultiplyPoint3x4(Vector3.zero), world.rotation);
+            hatchMoved = false;
         }
 
         void Pose()

@@ -17,6 +17,7 @@ namespace SeamlessIVA
             bool freeIva = false;
             foreach (var a in AssemblyLoader.loadedAssemblies)
                 if (a.name == "FreeIva") { freeIva = true; Log.Info("FreeIVA " + a.assembly.GetName().Version + " found"); }
+            FreeIvaLink.Present = freeIva;
             if (!freeIva)
             {
                 Log.Error("FreeIVA is not installed: SeamlessIVA needs it. Doors still work from the part menu.");

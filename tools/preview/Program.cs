@@ -19,7 +19,13 @@ static class Program
         var cfg = DoorConfig.Read(k => door.TryGetValue(k, out var v) ? v : null);
         double angle = job.GetProperty("angle").GetDouble();
         var sb = new StringBuilder();
-        sb.Append("{\"pieces\":[");
+        // the outline as the game makes it (rounded corners and all), the frame's inner outline, the door's frame
+        sb.Append("{\"outline\":").Append(Pts(cfg.Shape.Outline));
+        sb.Append(",\"jambInner\":").Append(cfg.Shape.JambInner != null ? Pts(cfg.Shape.JambInner) : "null");
+        sb.Append(",\"frame\":{\"c\":").Append(P3(cfg.Shape.Center)).Append(",\"r\":").Append(P3(cfg.Shape.R))
+          .Append(",\"u\":").Append(P3(cfg.Shape.U)).Append(",\"n\":").Append(P3(cfg.Shape.N)).Append('}');
+        string hingeJson = "null";
+        sb.Append(",\"pieces\":[");
         bool first = true;
         V3? hingeA = null, hingeB = null;
         int status = 0;
@@ -41,7 +47,11 @@ static class Program
                     status = 1;
                     continue;
                 }
-                if (!iva && hingeA == null) { hingeA = r.HingePartA; hingeB = r.HingePartB; skin = r.Skin; }
+                if (!iva && hingeA == null)
+                {
+                    hingeA = r.HingePartA; hingeB = r.HingePartB; skin = r.Skin;
+                    hingeJson = "{\"point\":" + P3(toPart.Point(r.HingePoint)) + ",\"axis\":" + P3(toPart.Vector(r.HingeAxis).Normalized()) + "}";
+                }
                 Console.WriteLine($"{(iva ? "IVA " : "")}{name}: {mesh.TriangleCount} triangles, {r.TrianglesCut} cut, door front {r.LeafTriangles}, " +
                                   $"door total {r.Leaf.TriangleCount}, frame {r.Jamb?.TriangleCount ?? 0}, hull now {r.Hull.TriangleCount}; " +
                                   $"surface at w {r.CenterW:0.###}, left in the hole {r.Residue}, edge off the hinge {r.HingeError * 100:0.0} cm, whole pieces {r.IslandTriangles}, hinge {toPart.Point(r.HingePoint)} axis {toPart.Vector(r.HingeAxis).Normalized()}");
@@ -51,7 +61,7 @@ static class Program
                 if (r.Jamb != null) Piece(sb, ref first, name + "_frame", iva, r.Jamb, toPart);
             }
         }
-        sb.Append("]}");
+        sb.Append("],\"hinge\":").Append(hingeJson).Append('}');
         File.WriteAllText(args[1], sb.ToString());
         return status;
     }
@@ -121,6 +131,15 @@ static class Program
         }
         sb.Append("]}");
     }
+
+    static string Pts(List<V2> pts)
+    {
+        var parts = new List<string>();
+        foreach (var p in pts) parts.Add("[" + F(p.X) + "," + F(p.Y) + "]");
+        return "[" + string.Join(",", parts) + "]";
+    }
+
+    static string P3(V3 p) => "[" + F(p.X) + "," + F(p.Y) + "," + F(p.Z) + "]";
 
     static string F(double v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
 }

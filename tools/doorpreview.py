@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import kspcfg  # noqa: E402
 import muread as M  # noqa: E402
+import ivaprops  # noqa: E402
 
 IVA_PLACEMENT = {"t": [0, 0, 0], "q": [0, 0.70710678, -0.70710678, 0], "s": [1, 1, 1]}  # Euler(90, 180, 0)
 
@@ -84,6 +85,107 @@ def outline_points(door):
             [off[0] + tw / 2, off[1] + h / 2], [off[0] - tw / 2, off[1] + h / 2]]
 
 
+KNOWN_DOORS = ["Hatch_External_Door", "door", "Hatch_Size0_Door", "Hatch_Size1_Door", "Hatch_Plane_Hinge_Curved"]
+
+
+def mat_trs(t, q, s):
+    """4x4 (row lists) for p -> t + q * (s * p), Unity conventions."""
+    cols = [M.qrot(q, (s[0], 0, 0)), M.qrot(q, (0, s[1], 0)), M.qrot(q, (0, 0, s[2]))]
+    return [[cols[0][i], cols[1][i], cols[2][i], t[i]] for i in range(3)] + [[0, 0, 0, 1]]
+
+
+def mat_mul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def mat_rot_about(point, axis, deg):
+    """Rotation about a line, as V3.Rotate / Quaternion.AngleAxis turn (Unity space)."""
+    ln = math.sqrt(sum(x * x for x in axis))
+    x, y, z = (a / ln for a in axis)
+    c, s_, C = math.cos(math.radians(deg)), math.sin(math.radians(deg)), 1 - math.cos(math.radians(deg))
+    r = [[c + x * x * C, x * y * C - z * s_, x * z * C + y * s_],
+         [y * x * C + z * s_, c + y * y * C, y * z * C - x * s_],
+         [z * x * C - y * s_, z * y * C + x * s_, c + z * z * C]]
+    t = [point[i] - sum(r[i][k] * point[k] for k in range(3)) for i in range(3)]
+    return [r[0] + [t[0]], r[1] + [t[1]], r[2] + [t[2]], [0, 0, 0, 1]]
+
+
+def apply_m(m, p):
+    return [sum(m[i][k] * p[k] for k in range(3)) + m[i][3] for i in range(3)]
+
+
+def find_hatch(assets, internal, door, frame, hinge, angle):
+    """The interior's props (model, placement in part space) and the inside hatch's swing, as the game picks them."""
+    _, extra, plist = ivaprops.props(assets, internal)
+    models = ivaprops.prop_models(assets)
+    iva = mat_trs((0, 0, 0), IVA_PLACEMENT["q"], (1, 1, 1))
+    c, R, U, N = frame["c"], frame["r"], frame["u"], frame["n"]
+    to_door = lambda p: [sum((p[i] - c[i]) * a[i] for i in range(3)) for a in (R, U, N)]
+    out, best = [], None
+    want = door.get("ivaHatch", "auto")
+    outline = None
+    for idx, pr in enumerate(plist):
+        place = mat_mul(iva, mat_trs(pr.pos, pr.rot, pr.scale))
+        for mu in models.get(pr.name, []):
+            out.append({"mu": str(mu), "m": place, "prop": idx})
+        if want == "none" or (want != "auto" and pr.name != want):
+            continue
+        mod = ivaprops.HATCH_MODULES.get(pr.name)
+        dname = door.get("ivaHatchDoor") or (mod.get("doorTransformName") if mod is not None else None)
+        names = [dname] if dname else KNOWN_DOORS
+        found = None
+        for mu in models.get(pr.name, []):
+            for obj, path, xf in M.walk(M.load(str(mu)).obj):
+                if obj.transform.name in names and found is None:
+                    found = (obj, xf, mu)
+        if found is None:
+            continue
+        u, v, w = to_door(apply_m(place, (0, 0, 0)))
+        if outline is None:
+            outline = door["_outline"]
+        mu_ = sum(p[0] for p in outline) / len(outline); mv_ = sum(p[1] for p in outline) / len(outline)
+        lateral = math.hypot(u - mu_, v - mv_)
+        if want == "auto" and (lateral > 0.8 or w > 0.1 or w < -2.0):
+            continue
+        score = lateral + abs(w) * 0.25
+        if best is None or score < best[0]:
+            best = (score, idx, found)
+    swing = None
+    if best is not None:
+        _, idx, (obj, xf, mu) = best
+        pr = plist[idx]
+        place = mat_mul(iva, mat_trs(pr.pos, pr.rot, pr.scale))
+        mode = door.get("ivaHatchHinge", "outer").lower()
+        full = float(door.get("ivaHatchAngle", door.get("openAngle", 100)))
+        scale = full / float(door.get("openAngle", 100))
+        if mode == "outer":
+            pivot, axis = hinge["point"], hinge["axis"]
+        else:
+            pts = []
+            def collect(o, x):
+                m = M.mesh_of(o) if hasattr(o, "shared_mesh") else None
+                if m is not None:
+                    pts.extend(to_door(apply_m(place, x.apply(q))) for q in m.verts)
+                for ch in o.children:
+                    collect(ch, x.child(ch.transform))
+            collect(obj, xf)
+            us = [p[0] for p in pts]; vs = [p[1] for p in pts]; hw = sum(p[2] for p in pts) / len(pts)
+            P = lambda uu, vv: [c[i] + R[i] * uu + U[i] * vv + N[i] * hw for i in range(3)]
+            a_, b_ = {"left": (P(min(us), min(vs)), P(min(us), max(vs))), "right": (P(max(us), min(vs)), P(max(us), max(vs))),
+                      "top": (P(min(us), max(vs)), P(max(us), max(vs))), "bottom": (P(min(us), min(vs)), P(max(us), min(vs)))}[mode]
+            axis = [b_[i] - a_[i] for i in range(3)]
+            mid = P((min(us) + max(us)) / 2, (min(vs) + max(vs)) / 2)
+            turned = apply_m(mat_rot_about(a_, axis, math.degrees(0.3)), mid)
+            if sum((turned[i] - mid[i]) * N[i] for i in range(3)) < 0:
+                axis = [-x for x in axis]
+            pivot = a_
+        swing = {"prop": idx, "door": obj.transform.name, "rot": mat_rot_about(pivot, axis, angle * scale),
+                 "name": pr.name}
+    for e in extra:
+        out.append({"mu": str(e), "m": iva, "prop": -1})
+    return out, swing
+
+
 def vec(s):
     return [float(x) for x in s.replace(" ", "").split(",")]
 
@@ -104,11 +206,29 @@ def main():
                     help="square-on orthographic view this many metres across, with a 5 cm grid in door coordinates "
                          "(u right, v up, centred on the door's center) and the outline in red; the door is not cut")
     ap.add_argument("--solid", action="store_true", help="grey shading instead of textures")
+    ap.add_argument("--grid", type=float, default=0.05, help="grid spacing for --measure (metres)")
+    ap.add_argument("--res", type=int, default=800)
+    ap.add_argument("--set", action="append", help="override a config key: --set 'outline=...' (empty value removes it)")
+    ap.add_argument("--bare", action="store_true", help="--measure without grid or outline (for tools/traceoutline.py)")
+    ap.add_argument("--json-out", help="write the cutter's result (outline, frame, hinge) here too")
     ap.add_argument("--no-hull", action="store_true", help="leave the part's outside out (to see the interior's cut)")
+    ap.add_argument("--assets", help="assets folder (Spaces, FreeIva, Squad/Props): with --internal, draws the interior's props")
+    ap.add_argument("--internal", help="the INTERNAL's name, for its props and inside hatch")
+    ap.add_argument("--no-props", action="store_true")
     a = ap.parse_args()
 
     node = door_node(a.cfg, a.door)
     door = {k: v for k, v in node.values}
+    for kv in a.set or []:
+        k, _, v = kv.partition("=")
+        k, v = k.strip(), v.strip()
+        if k == "outline":
+            for drop in ("width", "height", "topWidth", "bottomWidth", "corner", "offset"):
+                door.pop(drop, None)
+        if v:
+            door[k] = v
+        else:
+            door.pop(k, None)
     meshes = [x.strip() for x in door.get("meshes", "").split(",") if x.strip()]
     iva_meshes = [x.strip() for x in door.get("ivaMeshes", "").split(",") if x.strip()]
     job = {"door": door, "angle": 0 if a.measure else a.angle, "meshes": export(a.model, meshes)}
@@ -129,6 +249,17 @@ def main():
     print((r.stdout + r.stderr).strip())
     if not result_path.exists():
         sys.exit("preview failed")
+    result = json.loads(result_path.read_text())
+    if a.json_out:
+        Path(a.json_out).write_text(json.dumps({k: result[k] for k in ("outline", "jambInner", "frame", "hinge")}))
+    door["_outline"] = result["outline"]
+    props, swing = [], None
+    if a.assets and a.internal and not a.no_props and result.get("hinge"):
+        props, swing = find_hatch(a.assets, a.internal, door, result["frame"], result["hinge"], 0 if a.measure else a.angle)
+        if swing:
+            print(f"inside hatch: {swing['name']} ({swing['door']}), {door.get('ivaHatchHinge', 'outer')} hinge")
+        else:
+            print("inside hatch: none found")
 
     c, n = vec(door["center"]), vec(door["normal"])
     up = vec(door.get("up", "0,1,0"))
@@ -151,7 +282,8 @@ def main():
     png = Path(a.out) if a.out else out_dir / f"{stem}_{'measure' if a.measure else a.view}_{int(a.angle)}.png"
     render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes + iva_meshes,
               "eye": eye, "at": at, "up": up, "fov": a.fov, "out": str(png.resolve()),
-              "hideIvaProps": a.hide_iva_props, "solid": a.solid, "noHull": a.no_hull}
+              "hideIvaProps": a.hide_iva_props, "solid": a.solid, "noHull": a.no_hull,
+              "props": props, "swing": swing, "res": a.res}
     if a.measure:
         # door frame as the game computes it (DoorShape): U = up made perpendicular to N, R = N x U
         dot = sum(up[i] * n[i] for i in range(3))
@@ -160,10 +292,15 @@ def main():
         U = [x / lu for x in U]
         R = [n[1] * U[2] - n[2] * U[1], n[2] * U[0] - n[0] * U[2], n[0] * U[1] - n[1] * U[0]]
         render.update({"eye": [c[i] + n[i] * 3 for i in range(3)], "at": c, "up": U, "ortho": a.measure,
-                       "result": "", "hide": [],
-                       "grid": {"center": c, "right": R, "up": U, "spacing": 0.05, "extent": a.measure / 2}})
-        outline = outline_points(door)
+                       "result": "", "hide": [], "props": [] if not a.iva else props,
+                       "grid": {"center": c, "right": R, "up": U, "spacing": a.grid, "extent": a.measure / 2}})
+        outline = result["outline"]
         render["marks"] = [[c[i] + R[i] * p[0] + U[i] * p[1] + n[i] * 0.05 for i in range(3)] for p in outline]
+        if a.bare:
+            render.pop("grid", None)
+            render["marks"] = []
+        if result.get("jambInner") and not a.bare:
+            render["marks2"] = [[c[i] + R[i] * p[0] + U[i] * p[1] + n[i] * 0.05 for i in range(3)] for p in result["jambInner"]]
     spec = out_dir / (stem + "_render.json")
     spec.write_text(json.dumps(render))
     r = subprocess.run(["blender", "-b", "-P", str(ROOT / "tools" / "blender" / "doorrender.py"), "--", str(spec)],
@@ -171,6 +308,9 @@ def main():
     if not png.exists():
         print(r.stdout[-3000:], r.stderr[-3000:])
         sys.exit("render failed")
+    for line in r.stdout.splitlines():
+        if line.startswith(("SWING", "prop not imported")):
+            print(line[:400])
     print("render:", png)
 
 

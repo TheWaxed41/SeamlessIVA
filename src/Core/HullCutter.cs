@@ -345,13 +345,29 @@ namespace SeamlessIVA.Core
             if (shape.JambDepth > 0)
             {
                 jamb = mesh.EmptyLike();
+                // the frame's inner end: the same outline JambDepth further in, or (JambInner) another outline at
+                // that depth below the door plane (an inside hatch that isn't where the outside one is), met point
+                // for point by direction from each outline's middle
+                List<V2> inner = null;
+                V2 innerMid = new V2(0, 0);
+                if (shape.JambInner != null && shape.JambInner.Count >= 3)
+                {
+                    var tmp = new DoorShape { Outline = shape.JambInner };
+                    inner = tmp.ConvexCcwOutline(out string innerProblem);
+                    if (inner == null) { result.Problem = "jambInner: " + innerProblem; return result; }
+                    innerMid = tmp.OutlineCentroid;
+                }
+                var bottom = new V2[ringN];
+                for (int k = 0; k < ringN; k++)
+                    bottom[k] = inner == null ? ring[k] : RayHit(inner, innerMid, ring[k] - centre);
+                double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign : -shape.JambDepth * outSign;
                 for (int k = 0; k < ringN; k++)
                 {
                     int k1 = (k + 1) % ringN;
                     V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - 0.001 * outSign);
                     V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - 0.001 * outSign);
-                    V3 bot0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - shape.JambDepth * outSign);
-                    V3 bot1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - shape.JambDepth * outSign);
+                    V3 bot0 = shape.ToPart(bottom[k].X, bottom[k].Y, BottomW(k));
+                    V3 bot1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, BottomW(k1));
                     V3 n0 = InwardAt(k), n1 = InwardAt(k1);
                     Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, n0, n1, (n0 + n1) * 0.5);
                 }
@@ -548,6 +564,22 @@ namespace SeamlessIVA.Core
                 lo = Math.Min(lo, t); hi = Math.Max(hi, t);
             }
             return hi - lo > 1e-6;
+        }
+
+        /// <summary>Where the ray from <paramref name="from"/> along <paramref name="dir"/> leaves a convex outline.</summary>
+        static V2 RayHit(List<V2> ccw, V2 from, V2 dir)
+        {
+            double best = double.MaxValue;
+            if (dir.Length < 1e-12) return from;
+            for (int i = 0; i < ccw.Count; i++)
+            {
+                V2 a = ccw[i], b = ccw[(i + 1) % ccw.Count], e = b - a;
+                double den = V2.Cross(dir, e);
+                if (Math.Abs(den) < 1e-15) continue;
+                double t = V2.Cross(a - from, e) / den, s = V2.Cross(a - from, dir) / den;
+                if (t >= 0 && s >= -1e-9 && s <= 1 + 1e-9 && t < best) best = t;
+            }
+            return best == double.MaxValue ? from : from + dir * best;
         }
 
         static bool Inside(List<V2> ccw, V2 p)

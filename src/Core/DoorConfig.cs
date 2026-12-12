@@ -26,6 +26,22 @@ namespace SeamlessIVA.Core
         /// <summary>Shape settings for the IVA shell cut (same outline and hinge; own depths).</summary>
         public DoorShape IvaShape = new DoorShape();
         public double OpenAngle = 100, OpenSeconds = 1.5;
+        /// <summary>What the part menu calls this door ("Open left hatch").</summary>
+        public string Title = "hatch";
+        /// <summary>Attach node this door is under (an end hatch): while a part is attached there the door stays
+        /// shut and FreeIVA's own hatch handles the way through. Empty = never blocked.</summary>
+        public string AttachNode = "";
+        /// <summary>The inside hatch that swings with the door: an interior prop's name, "auto" (the hatch prop
+        /// nearest the door, behind it) or "none".</summary>
+        public string IvaHatch = "auto";
+        /// <summary>The moving part of that prop (a transform name); empty = FreeIVA's door transform for it.</summary>
+        public string IvaHatchDoor = "";
+        /// <summary>How the inside hatch turns: "outer" (with the outside door, about its hinge: one thick door) or
+        /// left/right/top/bottom (about its own edge on that side).</summary>
+        public string IvaHatchHinge = "outer";
+        /// <summary>How far the inside hatch turns when the door is open (degrees; negative = into the cabin);
+        /// NaN = the door's openAngle.</summary>
+        public double IvaHatchAngle = double.NaN;
 
         public static DoorConfig Read(Func<string, string> get)
         {
@@ -40,6 +56,14 @@ namespace SeamlessIVA.Core
             if ((s = get("ivaInternal")) != null) c.IvaInternal = s.Trim();
             c.OpenAngle = Num(get, "openAngle", c.OpenAngle);
             c.OpenSeconds = Num(get, "openTime", c.OpenSeconds);
+            if ((s = get("title")) != null) c.Title = s.Trim();
+            if ((s = get("attachNode")) != null) c.AttachNode = s.Trim();
+            if ((s = get("ivaHatch")) != null) c.IvaHatch = s.Trim();
+            if ((s = get("ivaHatchDoor")) != null) c.IvaHatchDoor = s.Trim();
+            if ((s = get("ivaHatchHinge")) != null) c.IvaHatchHinge = s.Trim().ToLowerInvariant();
+            c.IvaHatchAngle = Num(get, "ivaHatchAngle", double.NaN);
+            if (!(c.IvaHatchHinge == "outer" || c.IvaHatchHinge == "left" || c.IvaHatchHinge == "right" || c.IvaHatchHinge == "top" || c.IvaHatchHinge == "bottom"))
+                throw new FormatException("ivaHatchHinge must be outer, left, right, top or bottom: '" + c.IvaHatchHinge + "'");
 
             var sh = c.Shape;
             sh.Center = V3.Parse(Required(get, "center"));
@@ -80,6 +104,7 @@ namespace SeamlessIVA.Core
             // with an inside cut, the interior's side of the door is its back; the outer leaf only needs its edge
             sh.LeafBack = (s = get("leafBack")) != null ? bool.Parse(s.Trim()) : c.IvaMeshes.Count == 0;
             sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
+            if ((s = get("jambInner")) != null) sh.JambInner = DoorShape.ParseOutline(s);
             if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
             if ((s = get("plainAt")) != null) sh.PlainAt = DoorShape.ParseV2(s);
 

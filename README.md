@@ -9,7 +9,7 @@ Phases (one version each):
 1. **0.1, measurements**: how much the IVA costs (see the plan in the parent folder; small, so speed work waits).
 2. **0.2.0, doors**: the painted hatch is cut out of the hull at load and hinged; the IVA shell is cut to match;
    the cabin is drawn through an open door from outside. 0.2.0–0.2.2 Mk1 and Mk1-3 pods; 0.2.3 the other stock
-   crewed parts.
+   crewed parts; 0.2.4 end hatches, the Mk1 Inline's canopy, FreeIVA's inside hatch swinging with the door.
 3. **0.3, the transition**: walk out of the door into EVA and back in, first and third person.
 4. **0.4, culling**: interiors loaded near the camera only.
 5. **0.5, IVA remakes**: interiors that stick out of their parts or miss their doors.
@@ -20,7 +20,7 @@ Phases (one version each):
 | Path | What |
 |---|---|
 | `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Vec` (vectors, affine transforms), `MeshData` (a mesh's channels), `DoorShape` (the door's frame and outline), `HullCutter` (cuts the outline out of a mesh: the hull with a hole, the leaf with back face and rim, the frame, the hinge), `SurfaceMap` (the hull's height over the door plane, which the cut follows), `ConvexBound` (a convex shape round the hull that interiors are clipped to), `DoorMotion` (opening and closing over time), `DoorConfig` (reads a `ModuleSeamlessDoor` node) |
-| `src/Ksp/` | KSP glue: `ModuleSeamlessDoor` (the part module: cuts the hull once per part type, makes the leaf and frame objects, cuts the IVA shell when the interior exists, part menu, action groups), `InteriorView` (draws a part's interior into the flight camera while a door is open, clipped to the part's outside), `SeamlessAddons` (startup: settings, Harmony; flight: EVA key, interior views), `FreeIvaPatches` (FreeIVA's EVA hatch opens the door; FreeIVA's hatch inside a door shown open with it), `DoorSounds`, `MeshBridge` (Unity meshes to and from `MeshData`), `Settings`, `Log` |
+| `src/Ksp/` | KSP glue: `ModuleSeamlessDoor` (the part module: cuts the hull once per part type, makes the leaf and frame objects, cuts the IVA shell when the interior exists, part menu, action groups), `InteriorView` (draws a part's interior into the flight camera while a door is open, clipped to the part's outside), `SeamlessAddons` (startup: settings, Harmony; flight: EVA key, interior views), `SeamlessEditor` (the editor's interior views; the toolbar settings window), `EditorInteriors` (inactive interior copies for the editor), `FreeIvaLink` (what is read from FreeIVA without Harmony: a hatch prop's door), `FreeIvaPatches` (with Harmony: FreeIVA's EVA hatch opens the door), `DoorSounds`, `MeshBridge` (Unity meshes to and from `MeshData`), `Settings`, `Log` |
 | `configs/Doors/<maker>/` | ModuleManager patches giving parts their doors (one file per part) |
 | `package/` | Player README and CHANGELOG (shipped) |
 | `tests/` | Console test program for `src/Core` |
@@ -70,6 +70,21 @@ along the door's right, `v` along its up.
    cut the interior's wall yourself (`ivaMeshes`).
 6. Painted borders: the frame and the door's edge take their look from 4 cm in from the hinge's middle, which can
    land on a dark painted line; `plainAt = u, v` picks a plain spot instead.
+7. The outline from the texture: `python3 tools/traceoutline.py <part> [door] --mode line|grad [--fit rect|trapezoid
+   [--radius R] [--grow G]] [--band B] [--skip A-B] --check` renders the door square-on and, along rays from its
+   middle, finds the painted line's middle (`line`) or a raised panel's edge (`grad`) within `--band` of the
+   config's outline; `--fit` fits a rounded rectangle/trapezoid to those points (round corners, no noise). Prints
+   `outline = ...` and renders it in red (`build/preview/trace/<part>_<door>_check.png`).
+8. The inside hatch: `python3 tools/hatchfit.py <assets> <cfg> [--door]` finds FreeIVA's hatch prop behind each door
+   and prints its depth, which side its hinge is on (hinge the door there: opposite its handles), and
+   `jambInner`/`jambDepth` for a frame from the door to that prop's face. The prop's door swings with the door:
+   `ivaHatchHinge = outer` (default: as one thick door) or `left|right|top|bottom` with `ivaHatchAngle = -95`
+   (inwards on its own edge, for hatches deep in the part); `ivaHatch = <prop>|auto|none`.
+9. End hatches: `python3 tools/enddoor.py <part> <node> [--radius R] [--airlock A] --out <cfg>` drafts a door where
+   the node's axis meets the hull, with `attachNode = <node>`: the door is shut and its buttons hidden while
+   something is attached there. `title` names a door in the part menu ("Open <title>").
+10. `python3 tools/blender/sheet.py`-style contact sheets: `blender -b -P tools/blender/sheet.py -- out.png cols
+   cell a.png b.png ...`.
 
 Negative coordinates in a single argument need `=`: `--at=-0.3,0.4,-0.5` (otherwise it reads as an option).
 
@@ -94,6 +109,9 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   that depth (the Mk1-3's window ring), while pieces running past the outline (struts) stay. With an inside cut
   the outer leaf gets no back face (`leafBack`): the interior's panel is its back, and `leafThickness` should reach
   it so the door's edge closes the gap.
+- **The frame.** `jambDepth` deep; with `jambInner` it is lofted from the hull's outline to that outline at
+  `jambDepth` (each point of the hull's ring meets the inner outline along the same direction from the middles),
+  so it closes the gap to FreeIVA's hatch however the two are placed.
 - **Seeing in.** Stock draws interiors only with the IVA camera. While a door is open and the camera is within
   `interiorRange`, `InteriorView` draws each interior renderer again with `Graphics.DrawMesh` into the flight camera,
   placed relative to the part, skipping depth masks; skinned meshes (kerbals) are baked ten times a second. Interior meshes are
@@ -102,9 +120,15 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   interior made for the view (without crew), removed before stock makes its own on a vessel switch.
 - **Side-on faces.** Faces edge-on to the door (the sides of handles and ridges) have no area to clip: they go
   whole with the door when their middle is inside the outline.
-- **FreeIVA's hatch inside.** When the door opens, FreeIVA's EVA hatch at the same airlock is shown open (its
-  animation played, or its door hidden), and shown shut again as the door closes. Only its look changes: FreeIVA's
-  "opening" an EVA hatch means going EVA, so its state is left alone.
+- **FreeIVA's hatch inside.** The hatch prop nearest behind the door (`ivaHatch`) has its door transform posed in
+  `LateUpdate` (after its animations): its resting pose in the interior's space, turned with the door about the
+  door's hinge (`outer`) or its own edge. No Harmony needed. FreeIVA's state is left alone: its "opening" an EVA
+  hatch means going EVA.
+- **End hatches.** `attachNode`: checked four times a second; with a part attached the door shuts at once, its
+  buttons hide, and FreeIVA's own hatch (which handles passing between parts) is left alone.
+- **The editor.** With `editorInteriors` on (the toolbar window), opening a door makes an inactive copy of the
+  part's interior (`EditorInteriors`; its props never start, so FreeIVA's tool meshes are skipped) and draws it
+  through the door as in flight.
 - **FreeIVA.** Harmony postfix on `FreeIvaHatch.GetInteraction` and prefix on `SetDesiredOpen`: an EVA hatch whose
   part has a door (matched by airlock name, else the nearest within 0.5 m) opens the door while it's shut.
 

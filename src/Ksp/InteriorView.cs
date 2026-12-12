@@ -40,9 +40,13 @@ namespace SeamlessIVA
         // trimmed meshes per part type and renderer path: null = draw nothing
         static readonly Dictionary<string, Mesh> trimCache = new Dictionary<string, Mesh>();
 
-        public InteriorView(Part part)
+        /// <summary>In the editor: the interior is one of <see cref="EditorInteriors"/> (inactive, only drawn).</summary>
+        readonly bool editor;
+
+        public InteriorView(Part part, bool editor = false)
         {
             Part = part;
+            this.editor = editor;
         }
 
         public Vessel Vessel => Part != null ? Part.vessel : null;
@@ -50,6 +54,13 @@ namespace SeamlessIVA
 
         public bool Wanted(Camera cam)
         {
+            if (editor)
+            {
+                if (!Settings.EditorInteriors || Part == null) return false;
+                foreach (var d in ModuleSeamlessDoor.All)
+                    if (d.part == Part && d.IsAjar) return true;
+                return false;
+            }
             if (!Settings.ShowInteriors || cam == null || Part == null || Part.vessel == null || !Part.vessel.loaded) return false;
             if (CameraManager.Instance == null || CameraManager.Instance.currentCameraMode != CameraManager.CameraMode.Flight) return false;
             if (MapView.MapIsEnabled) return false;
@@ -79,12 +90,19 @@ namespace SeamlessIVA
             if (!EnsureModel()) return true;
             if (builtVersion != ShellVersion || items.Count == 0) Build();
             Draw(cam);
-            SetLight(Settings.CabinLight);
+            if (!editor) SetLight(Settings.CabinLight);
             return true;
         }
 
         bool EnsureModel()
         {
+            if (editor)
+            {
+                var m = EditorInteriors.Make(Part);
+                if (m == null) return false;
+                if (m != model) { model = m; items.Clear(); }
+                return true;
+            }
             if (Part.internalModel == null)
             {
                 if (Part.vessel.packed) return false;
@@ -125,6 +143,9 @@ namespace SeamlessIVA
             int trimmed = 0, dropped = 0;
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
+                // an editor interior never starts: FreeIVA hasn't put away its tools (the meshes that cut the shell
+                // for hatches, the shell's collider)
+                if (editor && (!r.enabled || EditorTool(r.name))) continue;
                 if (r is MeshRenderer)
                 {
                     var mf = r.GetComponent<MeshFilter>();
@@ -156,6 +177,18 @@ namespace SeamlessIVA
                      (trim ? $"{trimmed} clipped and {dropped} hidden at the hull" : "not clipped"));
         }
 
+        /// <summary>Active, counting only the objects below the interior (an editor interior is itself inactive).</summary>
+        bool ActiveBelow(Transform t)
+        {
+            for (var x = t; x != null && x != model.transform; x = x.parent)
+                if (!x.gameObject.activeSelf) return false;
+            return true;
+        }
+
+        static bool EditorTool(string name) =>
+            name == "cutout" || name.StartsWith("cutout", StringComparison.OrdinalIgnoreCase) || name == "shellCollider"
+            || name == "windowMask" || name.IndexOf("Blocked", StringComparison.Ordinal) >= 0;
+
         static bool IsMask(Renderer r)
         {
             foreach (var m in r.sharedMaterials)
@@ -183,7 +216,7 @@ namespace SeamlessIVA
             if (bake) bakeTimer = 0.1f;
             foreach (var it in items)
             {
-                if (it.Go == null || !it.Go.activeInHierarchy) continue;
+                if (it.Go == null || !(editor ? ActiveBelow(it.T) : it.Go.activeInHierarchy)) continue;
                 Mesh mesh;
                 Matrix4x4 m;
                 if (it.Skinned != null)
@@ -239,6 +272,7 @@ namespace SeamlessIVA
             foreach (var it in items)
                 if (it.Baked != null) UnityEngine.Object.Destroy(it.Baked);
             items.Clear();
+            if (editor && Part != null) EditorInteriors.Drop(Part);
             if (created != null)
             {
                 // stock builds the interior itself when the vessel becomes active: it must not find this one
