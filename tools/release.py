@@ -22,7 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'SeamlessIVA'
 REPO = 'TheWaxed41/SeamlessIVA'
-UNSHIPPED = {'tools/release.py', 'README.md'}   # changes after a tag that don't change the released mod
+UNSHIPPED = {'tools/release.py', 'tools/make.py', 'tools/build.py', 'tools/package.py', 'lib/0Harmony.dll',
+             'README.md'}   # changes after a tag that don't change the released mod (build tooling, repo README)
 
 
 def out(args):

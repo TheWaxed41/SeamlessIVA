@@ -32,6 +32,9 @@ def mod_dll(name, *candidates):
     hits = sorted(gamedata.rglob(name))
     if hits:
         return hits[0]
+    bundled = ROOT / 'lib' / name
+    if bundled.exists():
+        return bundled
     sys.exit(f'{name} not found under {gamedata}: install FreeIVA (and Harmony) there, or point kspRoot at a KSP that has them.')
 
 

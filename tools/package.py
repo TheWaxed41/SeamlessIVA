@@ -3,7 +3,8 @@
 
 Usage:
     python3 tools/package.py              build/GameData/SeamlessIVA + release/SeamlessIVA-<version>.zip
-    python3 tools/package.py --deploy     ...and copy it into the KSP install from config.local.json ("kspRoot")
+    python3 tools/package.py --deploy     ...and copy it into the KSP install from config.local.json ("kspRoot"),
+                                          or the KSP_ROOT environment variable (tools/make.py --ksp sets it)
 
 Layout of the package:
     Plugins/SeamlessIVA.dll      the plugin (tools/build.py)
@@ -11,7 +12,7 @@ Layout of the package:
     README.md, CHANGELOG.md, LICENSE
 The player's settings (PluginData/settings.cfg) are written by the plugin; --deploy keeps them.
 """
-import argparse, re, shutil, sys, tempfile, zipfile
+import argparse, os, re, shutil, sys, tempfile, zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -62,7 +63,7 @@ def make_zip(out, ver):
 
 def deploy(out):
     cfg = localconfig.load(required=False)
-    ksp = cfg.get('kspRoot')
+    ksp = os.environ.get('KSP_ROOT') or cfg.get('kspRoot')
     if not ksp or not (Path(ksp) / 'GameData').is_dir():
         sys.exit('Set "kspRoot" in config.local.json to your KSP folder (the one containing GameData) to deploy.')
     gamedata = Path(ksp) / 'GameData'
@@ -70,6 +71,8 @@ def deploy(out):
         print('WARNING: no ModuleManager DLL in GameData: SeamlessIVA needs ModuleManager.')
     if not (gamedata / 'FreeIva').is_dir():
         print('WARNING: no GameData/FreeIva: SeamlessIVA needs FreeIVA.')
+    if not any(gamedata.rglob('0Harmony.dll')):
+        print('Note: no Harmony in GameData: everything works except FreeIVA\'s hatch key opening the doors from inside.')
     target = gamedata / NAME
     keep = target / 'PluginData'
     with tempfile.TemporaryDirectory() as tmp:

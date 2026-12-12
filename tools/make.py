@@ -5,9 +5,12 @@ Usage (Windows: "py tools\\make.py ..."; elsewhere "python3 tools/make.py ..."):
     make.py                 plugin + tests + package (release/SeamlessIVA-<version>.zip)
     make.py --deploy        ...and install into the KSP folder in config.local.json
     make.py --no-tests      skip the tests
+    make.py --deploy --ksp "D:/KSP clean"   build against and install into another KSP folder than config.local.json's
 
 config.local.json (next to this repository's README; not committed; copy config.example.json):
     { "kspRoot": "C:/Path/To/Kerbal Space Program" }
+The KSP folder must have FreeIVA (GameData/FreeIva) to build against; Harmony is taken from its GameData, or
+lib/0Harmony.dll if it has none. KSP must be closed to deploy (your settings in PluginData are kept).
 
 Needs: Python 3 and the .NET SDK (8 or newer).
 """
@@ -33,7 +36,12 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--deploy', action='store_true')
     p.add_argument('--no-tests', action='store_true')
+    p.add_argument('--ksp', help='KSP folder to build against and deploy to, instead of config.local.json kspRoot')
     a = p.parse_args()
+    if a.ksp:
+        if not (Path(a.ksp) / 'GameData').is_dir():
+            sys.exit(f'{a.ksp} has no GameData folder: give the KSP folder itself.')
+        os.environ['KSP_ROOT'] = str(Path(a.ksp).resolve())
     py = sys.executable
     run([py, ROOT / 'tools' / 'build.py'])
     if not a.no_tests:

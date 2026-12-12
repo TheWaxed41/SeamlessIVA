@@ -23,18 +23,24 @@ Phases (one version each):
 | `configs/Doors/<maker>/` | ModuleManager patches giving parts their doors (one file per part) |
 | `package/` | Player README and CHANGELOG (shipped) |
 | `tests/` | Console test program for `src/Core` |
+| `lib/` | `0Harmony.dll`, a build reference for KSP folders without Harmony (not shipped) |
 | `tools/` | `build.py`, `package.py` (`--deploy`), `make.py`, `release.py`; door authoring: `doorpreview.py`, `surfprobe.py`, `mudump.py`, `murender.py`, `muread.py`, `kspcfg.py`; `preview/` (runs `src/Core`'s cutter outside KSP), `blender/doorrender.py` |
 
-## Build
+## Build and deploy
 
-`config.local.json` (copy `config.example.json`) sets `kspRoot`: a KSP folder holding `KSP_x64_Data/Managed`, with
-FreeIVA in `GameData/FreeIva` and Harmony in `GameData/000_Harmony` (both compiled against, never shipped). Needs
-Python 3 and the .NET SDK 8+.
+Copy `config.example.json` to `config.local.json` (not committed) and set `kspRoot` to your KSP folder, the one
+holding `GameData` and `KSP_x64_Data`. That folder needs FreeIVA (`GameData/FreeIva`) to compile against. Harmony
+comes from its GameData if it has one, otherwise from `lib/0Harmony.dll` (MIT, used for building only, never
+shipped). Needs Python 3 and the .NET SDK 8+.
 
 ```
-python3 tools/make.py              # plugin + tests + package -> release/SeamlessIVA-<version>.zip
-python3 tools/make.py --deploy     # ...and install into kspRoot's GameData (KSP closed; settings kept)
+py tools\make.py                                  # plugin + tests + package -> release\SeamlessIVA-<version>.zip
+py tools\make.py --deploy                         # ...and install into kspRoot's GameData
+py tools\make.py --deploy --ksp "D:\KSP clean"    # build against and install into another KSP folder
 ```
+
+(Linux: `python3 tools/make.py ...`.) KSP must be closed to deploy. The old `GameData/SeamlessIVA` is replaced
+and its `PluginData` (your settings) is kept. Single steps: `tools/build.py`, `tools/package.py [--deploy]`.
 
 ## Adding a door
 
