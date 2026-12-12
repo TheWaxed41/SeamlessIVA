@@ -31,6 +31,7 @@ namespace SeamlessIVA.Tests
             MotionTests();
             ConfigTests();
             DeepCurveCut();
+            IslandCut();
             ShellNearHullOnly();
             BoundTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
@@ -76,6 +77,37 @@ namespace SeamlessIVA.Tests
                 if (d < 0.01) worst = Math.Max(worst, Math.Abs(d));
             }
             Check(worst < 0.006, "deep jamb follows the curve (" + worst + ")");
+            // the hinge runs along the door's real edge (x = -0.45, on the surface), not out at the door plane
+            Near(r.HingePoint.X, -0.45, 0.002, "curved hinge on the edge (x)");
+            Near(r.HingePoint.Z, -0.3 + 0.2025, 0.003, "curved hinge on the surface (z)");
+            Near(Math.Abs(r.HingeAxis.Y), 1, 1e-3, "curved hinge along the edge");
+            Check(r.HingeError < 0.003, "edge on the hinge line (" + r.HingeError + ")");
+        }
+
+        static void IslandCut()
+        {
+            // a hull, a window ring standing 15 cm in (its own piece, inside the outline) and a strut 15 cm in that
+            // runs past the outline: with IslandDepth the ring goes with the door and the strut stays
+            var hull = Grid(2, 10);
+            var ring = Shifted(Grid(0.1, 2), 0.14);
+            var strut = Shifted(Grid(1.6, 2), 0.15);
+            for (int i = 0; i < strut.Positions.Count; i++) strut.Positions[i] = new V3(strut.Positions[i].X * 0.05, strut.Positions[i].Y, strut.Positions[i].Z);
+            var m = Merge(Merge(hull, ring), strut);
+            var shape = Square(0.35);
+            var plain = HullCutter.Cut(m, Affine.Identity, shape, CutFacing.Outward);
+            Check(plain.Ok && plain.IslandTriangles == 0, "no pieces without IslandDepth");
+            shape.IslandDepth = 0.25;
+            var r = HullCutter.Cut(m, Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok, "island cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            Check(r.IslandTriangles == ring.TriangleCount, "the ring goes with the door (" + r.IslandTriangles + ")");
+            int strutStart = hull.VertexCount + ring.VertexCount, left = 0;
+            var tris = r.Hull.Submeshes[0];
+            for (int i = 0; i + 2 < tris.Count; i += 3) if (tris[i] >= strutStart && tris[i] < strutStart + strut.VertexCount) left++;
+            Check(left == strut.TriangleCount, "the strut stays (" + left + " of " + strut.TriangleCount + ")");
+            shape.LeafBack = false;
+            var nb = HullCutter.Cut(m, Affine.Identity, shape, CutFacing.Outward);
+            Near(Area3(r.Leaf) - Area3(nb.Leaf), 0.49 + 0.01, 1e-6, "no back face when LeafBack is off");
         }
 
         static void ShellNearHullOnly()

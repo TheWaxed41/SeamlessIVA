@@ -75,7 +75,10 @@ namespace SeamlessIVA.Core
             sh.DepthIn = Num(get, "depthIn", sh.DepthIn);
             sh.MinFacing = Num(get, "minFacing", sh.MinFacing);
             sh.SearchDepth = Num(get, "searchDepth", sh.SearchDepth);
+            sh.IslandDepth = Num(get, "islandDepth", sh.IslandDepth);
             sh.LeafThickness = Num(get, "leafThickness", sh.LeafThickness);
+            // with an inside cut, the interior's side of the door is its back; the outer leaf only needs its edge
+            sh.LeafBack = (s = get("leafBack")) != null ? bool.Parse(s.Trim()) : c.IvaMeshes.Count == 0;
             sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
             if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
 
@@ -89,6 +92,7 @@ namespace SeamlessIVA.Core
             iv.DepthOut = Num(get, "ivaDepthOut", 0.1);
             iv.DepthIn = Num(get, "ivaDepthIn", 0.15);
             iv.SearchDepth = sh.SearchDepth;
+            iv.IslandDepth = Num(get, "ivaIslandDepth", 0);
             iv.MinFacing = Num(get, "ivaMinFacing", sh.MinFacing);
             iv.LeafThickness = Num(get, "ivaLeafThickness", 0);
             iv.JambDepth = Num(get, "ivaJambDepth", 0);

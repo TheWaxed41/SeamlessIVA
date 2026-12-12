@@ -26,10 +26,16 @@ namespace SeamlessIVA.Core
         /// <summary>How far below the door plane to look for the hull's outer surface (a curved hull falls away
         /// from the plane towards the door's edges).</summary>
         public double SearchDepth = 0.4;
+        /// <summary>Separate pieces of the mesh lying wholly inside the outline and no deeper than this below the
+        /// reference surface go with the door too (a window's ring standing deeper than DepthIn); 0 = off.</summary>
+        public double IslandDepth = 0;
         /// <summary>Triangles facing the door's normal less than this (cosine) are left alone.</summary>
         public double MinFacing = -2;
         /// <summary>Thickness of the door leaf (back face and edge); 0 = no back or edge.</summary>
         public double LeafThickness = 0.03;
+        /// <summary>Give the leaf a back face (off when the interior's side of the door is the back: a flat back
+        /// would cover the door's window from inside).</summary>
+        public bool LeafBack = true;
         /// <summary>Depth of the frame lining the hole, inwards from the surface; 0 = no frame.</summary>
         public double JambDepth = 0.12;
         /// <summary>Longest frame segment, so the frame follows a curved hull.</summary>

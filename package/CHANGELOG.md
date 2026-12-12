@@ -1,5 +1,13 @@
 # SeamlessIVA changelog
 
+## 0.2.2
+
+- Doors now turn about their own edge: the hinge was set up to 17 cm outside the hull on curved pods, so the open
+  door stood away from the opening.
+- Mk1-3: the window's ring on the inside of the hatch goes with the door (it was left floating in the doorway).
+- No gap between the outside of a door and its inside panel: the door's edge reaches back to the panel, and the
+  panel is the door's back (a flat back face covered the door's window when seen from inside).
+
 ## 0.2.1
 
 - Mk1 Command Pod: the door is now the whole hatch painted on the pod (window, handle and all), not just the

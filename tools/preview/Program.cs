@@ -44,7 +44,7 @@ static class Program
                 if (!iva && hingeA == null) { hingeA = r.HingePartA; hingeB = r.HingePartB; skin = r.Skin; }
                 Console.WriteLine($"{(iva ? "IVA " : "")}{name}: {mesh.TriangleCount} triangles, {r.TrianglesCut} cut, door front {r.LeafTriangles}, " +
                                   $"door total {r.Leaf.TriangleCount}, frame {r.Jamb?.TriangleCount ?? 0}, hull now {r.Hull.TriangleCount}; " +
-                                  $"surface at w {r.CenterW:0.###}, left in the hole {r.Residue}, hinge {toPart.Point(r.HingePoint)} axis {toPart.Vector(r.HingeAxis).Normalized()}");
+                                  $"surface at w {r.CenterW:0.###}, left in the hole {r.Residue}, edge off the hinge {r.HingeError * 100:0.0} cm, whole pieces {r.IslandTriangles}, hinge {toPart.Point(r.HingePoint)} axis {toPart.Vector(r.HingeAxis).Normalized()}");
                 var rot = RotationAbout(r.HingePoint, r.HingeAxis, angle * Math.PI / 180);
                 Piece(sb, ref first, name + "_hull", iva, r.Hull, toPart);
                 Piece(sb, ref first, name + "_door", iva, r.Leaf, toPart * rot);

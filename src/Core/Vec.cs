@@ -12,6 +12,7 @@ namespace SeamlessIVA.Core
         public static V2 operator -(V2 a, V2 b) => new V2(a.X - b.X, a.Y - b.Y);
         public static V2 operator *(V2 a, double s) => new V2(a.X * s, a.Y * s);
         public static double Cross(V2 a, V2 b) => a.X * b.Y - a.Y * b.X;
+        public static double Dot(V2 a, V2 b) => a.X * b.X + a.Y * b.Y;
         public double Length => Math.Sqrt(X * X + Y * Y);
         public override string ToString() => string.Format(CultureInfo.InvariantCulture, "({0:0.###}, {1:0.###})", X, Y);
     }

@@ -69,11 +69,16 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   are clipped exactly. The hull gets the hole; the cut-out piece becomes the leaf, given a back face and a rim
   `leafThickness` thick, and a frame `jambDepth` deep lines the hole. Results are cached per part type, so every
   instance shares the meshes. A different vertex count than `meshVertices` (another mod's model) skips the door.
-- **The hinge.** On a side of the outline (`hinge = left|right|top|bottom`, following a slanted side) or a line.
+- **The hinge.** On a side of the outline (`hinge = left|right|top|bottom`, following a slanted side) or a line,
+  fitted in 3D through the cut edge's points along that side (so it lies on the hull, not on the door plane).
   The leaf hangs under a pivot object at the hinge, turned by `DoorMotion` up to `openAngle`.
 - **The inside.** When the part's interior exists, its shell meshes (`ivaMeshes`) are cut with the same outline and
   the same hinge (the interior placed as KSP places it, `Euler(90, 180, 0)` from the part), taking only surfaces
   within `ivaDepthIn` of the outside's surface, so whatever stands behind the wall (a dashboard) stays put.
+  `ivaIslandDepth` (and `islandDepth` outside) also takes separate pieces lying wholly inside the outline down to
+  that depth (the Mk1-3's window ring), while pieces running past the outline (struts) stay. With an inside cut
+  the outer leaf gets no back face (`leafBack`): the interior's panel is its back, and `leafThickness` should reach
+  it so the door's edge closes the gap.
 - **Seeing in.** Stock draws interiors only with the IVA camera. While a door is open and the camera is within
   `interiorRange`, `InteriorView` draws each interior renderer again with `Graphics.DrawMesh` into the flight camera,
   placed relative to the part, skipping depth masks; skinned meshes (kerbals) are baked ten times a second. Interior meshes are

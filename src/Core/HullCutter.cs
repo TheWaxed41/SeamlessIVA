@@ -28,6 +28,10 @@ namespace SeamlessIVA.Core
         /// <summary>Triangles left in the hull inside the outline near the surface (should be 0: anything here stays
         /// in the hole when the door opens).</summary>
         public int Residue;
+        /// <summary>Triangles that went with the door as whole pieces inside the outline (IslandDepth).</summary>
+        public int IslandTriangles;
+        /// <summary>How far the door's edge on the hinge side strays from the fitted hinge line (metres).</summary>
+        public double HingeError;
         /// <summary>Set when the cut could not be made; the other fields are then null.</summary>
         public string Problem;
         public bool Ok => Problem == null;
@@ -125,6 +129,10 @@ namespace SeamlessIVA.Core
             var refSkin = reference ?? ownSkin;
             result.Skin = refSkin;
 
+            var forced = shape.IslandDepth > 0 ? Islands(mesh, uu, vv, ww, outline, refSkin, shape.IslandDepth, shape.DepthOut)
+                                               : new HashSet<long>();
+            result.IslandTriangles = forced.Count;
+
             var hull = mesh.Clone();
             foreach (var s in hull.Submeshes) s.Clear();
             var leaf = mesh.EmptyLike();
@@ -137,7 +145,7 @@ namespace SeamlessIVA.Core
                 for (int t = 0; t + 2 < tris.Count; t += 3)
                 {
                     int a = tris[t], b = tris[t + 1], c = tris[t + 2];
-                    if (!IsCandidate(a, b, c))
+                    if (!IsCandidate(a, b, c) && !forced.Contains(((long)s << 32) | (uint)t))
                     {
                         hull.Submeshes[s].Add(a); hull.Submeshes[s].Add(b); hull.Submeshes[s].Add(c);
                         continue;
@@ -337,7 +345,7 @@ namespace SeamlessIVA.Core
             {
                 V3 back = -N * (shape.LeafThickness * outSign);
                 V3 backNormal = -faceDir;
-                int frontVerts = leaf.VertexCount;
+                int frontVerts = shape.LeafBack ? leaf.VertexCount : 0;
                 var map = new int[frontVerts];
                 for (int i = 0; i < frontVerts; i++)
                 {
@@ -345,7 +353,7 @@ namespace SeamlessIVA.Core
                     map[i] = leaf.AddPlain(partToMesh.Point(p), partToMesh.Normal(backNormal).Normalized(),
                                            partToMesh.Vector(R).Normalized(), plainUv);
                 }
-                for (int s = 0; s < leaf.Submeshes.Count; s++)
+                for (int s = 0; s < leaf.Submeshes.Count && shape.LeafBack; s++)
                 {
                     var src = leaf.Submeshes[s];
                     int count = src.Count;
@@ -368,15 +376,55 @@ namespace SeamlessIVA.Core
             }
 
             // ---- hinge ----
-            V3 HingeAt(V2 h)
+            // A straight line through the door's real edge on the hinge side: the cut edge's points (on the surface)
+            // within 1.5 cm of the hinge line in the door plane, fitted in 3D. On a curved hull the edge is a curve,
+            // and its ends can lie well below the door plane, so sampling the surface at the line's ends won't do.
+            V3 ha, hb;
+            if (hingeOverrideA.HasValue && hingeOverrideB.HasValue)
             {
-                var toward = centre - h;
-                double len = toward.Length;
-                var q = len > 1e-9 ? h + toward * (0.001 / len) : h;
-                double w = Sample(q.X, q.Y, out double sw, out _, out _) ? sw : 0;
-                return shape.ToPart(h.X, h.Y, w);
+                ha = hingeOverrideA.Value;
+                hb = hingeOverrideB.Value;
             }
-            V3 ha = hingeOverrideA ?? HingeAt(shape.HingeA), hb = hingeOverrideB ?? HingeAt(shape.HingeB);
+            else
+            {
+                V2 h0 = shape.HingeA, h1 = shape.HingeB, hd = h1 - h0;
+                double hlen = hd.Length;
+                var edge = new List<V3>();
+                if (hlen > 1e-9)
+                {
+                    V2 hn = hd * (1 / hlen);
+                    for (int k = 0; k < ringN; k++)
+                    {
+                        V2 rel = ring[k] - h0;
+                        double off = Math.Abs(V2.Cross(hn, rel));
+                        double along = V2.Dot(rel, hn);
+                        if (off < 0.015 && along > -0.02 && along < hlen + 0.02)
+                            edge.Add(shape.ToPart(ring[k].X, ring[k].Y, ringW[k]));
+                    }
+                }
+                if (edge.Count >= 2 && FitLine(edge, out V3 c, out V3 dir, out double lo, out double hi))
+                {
+                    if (V3.Dot(dir, shape.ToPart(h1.X, h1.Y, 0) - shape.ToPart(h0.X, h0.Y, 0)) < 0) dir = -dir;
+                    ha = c + dir * Math.Min(lo, -0.01);
+                    hb = c + dir * Math.Max(hi, 0.01);
+                    double worst = 0;
+                    foreach (var p in edge) worst = Math.Max(worst, (p - c - dir * V3.Dot(p - c, dir)).Length);
+                    result.HingeError = worst;
+                }
+                else
+                {
+                    // no edge along that line (a hinge set by hand away from the outline): sample the surface
+                    V3 HingeAt(V2 h)
+                    {
+                        var toward = centre - h;
+                        double len = toward.Length;
+                        var q = len > 1e-9 ? h + toward * (0.001 / len) : h;
+                        return shape.ToPart(h.X, h.Y, refSkin.W(q.X, q.Y));
+                    }
+                    ha = HingeAt(h0);
+                    hb = HingeAt(h1);
+                }
+            }
             if ((hb - ha).Length < 1e-6)
             {
                 result.Problem = "hinge points are the same";
@@ -417,6 +465,71 @@ namespace SeamlessIVA.Core
             result.TrianglesCut = cut;
             result.LeafTriangles = leafFront;
             return result;
+        }
+
+        /// <summary>Triangles (submesh &lt;&lt; 32 | index) of the mesh's separate pieces (vertices joined by position)
+        /// that lie wholly inside the outline and within depth below / depthOut above the reference surface.</summary>
+        static HashSet<long> Islands(MeshData mesh, double[] uu, double[] vv, double[] ww, List<V2> outline,
+                                     SurfaceMap reference, double depth, double depthOut)
+        {
+            int nv = mesh.VertexCount;
+            var parent = new int[nv];
+            for (int i = 0; i < nv; i++) parent[i] = i;
+            int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+            void Join(int a, int b) { a = Find(a); b = Find(b); if (a != b) parent[a] = b; }
+            // vertices at the same place (split for normals or UVs) belong together
+            var at = new Dictionary<(long, long, long), int>();
+            for (int i = 0; i < nv; i++)
+            {
+                var p = mesh.Positions[i];
+                var key = ((long)Math.Round(p.X * 1e4), (long)Math.Round(p.Y * 1e4), (long)Math.Round(p.Z * 1e4));
+                if (at.TryGetValue(key, out int j)) Join(i, j); else at[key] = i;
+            }
+            foreach (var tris in mesh.Submeshes)
+                for (int t = 0; t + 2 < tris.Count; t += 3) { Join(tris[t], tris[t + 1]); Join(tris[t], tris[t + 2]); }
+            var bad = new HashSet<int>();
+            for (int i = 0; i < nv; i++)
+            {
+                double rw = reference.W(uu[i], vv[i]);
+                if (!Inside(outline, new V2(uu[i], vv[i])) || ww[i] < rw - depth || ww[i] > rw + depthOut) bad.Add(Find(i));
+            }
+            var res = new HashSet<long>();
+            for (int s = 0; s < mesh.Submeshes.Count; s++)
+            {
+                var tris = mesh.Submeshes[s];
+                for (int t = 0; t + 2 < tris.Count; t += 3)
+                    if (!bad.Contains(Find(tris[t]))) res.Add(((long)s << 32) | (uint)t);
+            }
+            return res;
+        }
+
+        /// <summary>Least-squares line through points: middle, unit direction, and the points' extent along it.</summary>
+        static bool FitLine(List<V3> pts, out V3 c, out V3 dir, out double lo, out double hi)
+        {
+            c = V3.Zero;
+            foreach (var p in pts) c = c + p;
+            c = c * (1.0 / pts.Count);
+            double xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
+            foreach (var p in pts)
+            {
+                var d = p - c;
+                xx += d.X * d.X; xy += d.X * d.Y; xz += d.X * d.Z; yy += d.Y * d.Y; yz += d.Y * d.Z; zz += d.Z * d.Z;
+            }
+            // power iteration from the two farthest-apart points' direction
+            dir = (pts[pts.Count - 1] - pts[0]).Normalized(new V3(0, 1, 0));
+            for (int i = 0; i < 50; i++)
+            {
+                var n = new V3(xx * dir.X + xy * dir.Y + xz * dir.Z, xy * dir.X + yy * dir.Y + yz * dir.Z, xz * dir.X + yz * dir.Y + zz * dir.Z);
+                if (n.Length < 1e-15) break;
+                dir = n.Normalized();
+            }
+            lo = double.MaxValue; hi = double.MinValue;
+            foreach (var p in pts)
+            {
+                double t = V3.Dot(p - c, dir);
+                lo = Math.Min(lo, t); hi = Math.Max(hi, t);
+            }
+            return hi - lo > 1e-6;
         }
 
         static bool Inside(List<V2> ccw, V2 p)
