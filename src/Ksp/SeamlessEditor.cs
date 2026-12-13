@@ -108,6 +108,12 @@ namespace SeamlessIVA
                 Settings.EditorInteriors = editor;
                 Settings.Save();
             }
+            bool keep = GUILayout.Toggle(Settings.KeepInsideHull, " Keep the IVA inside the part (doors excepted)");
+            if (keep != Settings.KeepInsideHull)
+            {
+                Settings.KeepInsideHull = keep;
+                Settings.Save();
+            }
             GUILayout.Space(4);
             if (GUILayout.Button("Close"))
             {

@@ -1,4 +1,4 @@
-# SeamlessIVA 0.2.4
+# SeamlessIVA 0.2.5
 
 An add-on for **FreeIVA**: the hatches painted on crewed parts become working doors you can open, see through and
 see into. (Coming next: walking in and out through them without the jump between IVA and EVA.)
@@ -46,6 +46,8 @@ door and `KSP.log` says so. Doors for ReStock, Near Future and SSPX parts come l
 The **SeamlessIVA toolbar button** (space centre, editors, flight) opens a small settings window:
 
 - **Show the IVA in the editor when doors are open**: open a door in the VAB or SPH and see the cabin inside.
+- **Keep the IVA inside the part (doors excepted)**: nothing of the cabin shows outside the part's hull or stands in
+  a doorway; the doors and the hatches that swing with them are left whole.
 
 All settings are in `GameData/SeamlessIVA/PluginData/settings.cfg` (written on first run; the same for every save):
 
@@ -55,6 +57,7 @@ All settings are in `GameData/SeamlessIVA/PluginData/settings.cfg` (written on f
 | `showInteriors` | True | |
 | `editorInteriors` | True | show the cabin through open doors in the editor (also in the toolbar window) |
 | `trimInteriors` | True | hide interior pieces that stick out through the hull |
+| `keepInsideHull` | True | keep the cabin inside the part: also clip it out of doorways and the hatches' openings, doors excepted (also in the toolbar window) |
 | `cabinLight` | True | a soft light inside parts seen through an open door |
 | `evaDoorKey` | (empty) | key for doors on EVA (a Unity KeyCode name); empty = FreeIVA's hatch key |
 | `evaReach` | 1.6 | metres from a door to use the key |

@@ -1,5 +1,16 @@
 # SeamlessIVA changelog
 
+## 0.2.5
+
+- Every door on a part now has its part-menu buttons. Only one did, because the first door's cut hid the others
+  from the parts sharing that hull.
+- New setting, on by default (`keepInsideHull`, also in the toolbar window): nothing of the cabin shows outside the
+  part. Interior pieces are clipped to the hull, and out of each doorway and the opening its inside hatch swings
+  out of. The doors and their hatches are left whole. This clears the two bars that stood in the Mk1 Lander Can's
+  open doorway.
+- Rounder door corners: each hatch's corner radius measured from its texture (most are 0.12-0.15 m, twice what
+  they were).
+
 ## 0.2.4
 
 - End hatches: doors on the ends of cockpits and cabins (and the tops of the Mk1 and Mk1-3 pods and the Mk1

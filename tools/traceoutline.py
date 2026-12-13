@@ -52,7 +52,7 @@ def simplify(poly, tol):
     return poly
 
 
-def rounded(cx, cy, bw, tw, h, r, step=15):
+def rounded(cx, cy, bw, tw, h, r, step=10):
     """A trapezoid (inner widths bw at the bottom, tw at the top, height h, about (cx, cy)) grown by r: the
     outline with round corners of radius r, as points every `step` degrees round each corner."""
     inner = [(cx - bw / 2, cy - h / 2), (cx + bw / 2, cy - h / 2), (cx + tw / 2, cy + h / 2), (cx - tw / 2, cy + h / 2)]
@@ -157,6 +157,7 @@ def main():
     ap.add_argument("--contrast", type=float, default=0.75)
     ap.add_argument("--grow", type=float, default=0, help="with --fit: grow the fitted shape by this much (metres)")
     ap.add_argument("--skip", action="append", default=[], help="ray angles to ignore, degrees: --skip 240-300")
+    ap.add_argument("--corner-fit", action="store_true", help="with --fit rect: then fit the corner radius to the corner rays alone")
     ap.add_argument("--radius", type=float, help="with --fit: the corner radius, not fitted")
     ap.add_argument("--fit", choices=["rect", "trapezoid"], help="fit a rounded rectangle/trapezoid to the traced points")
     ap.add_argument("--min-grad", type=float, default=0.01)
@@ -223,12 +224,26 @@ def main():
         if a.radius is not None:
             start = start[:-1]
         (cx, cy, bw, tw, h, r), kept, med = fit_rounded(raw, start, a.fit == "trapezoid", a.radius)
+        if a.corner_fit:
+            # the corner radius from the corner rays alone (the sides fixed: outer box kept, radius varied)
+            W, Hh = bw + 2 * r, h + 2 * r
+            corner = [p for p in raw if abs(abs(p[0] - cx) - W / 2) < W / 2 * 0.5 and abs(abs(p[1] - cy) - Hh / 2) < Hh / 2 * 0.5
+                      and abs(p[0] - cx) > W / 2 - 0.2 and abs(p[1] - cy) > Hh / 2 - 0.2]
+            best = None
+            for rr in [x / 1000 for x in range(10, 220, 2)]:
+                inner = [(cx - W / 2 + rr, cy - Hh / 2 + rr), (cx + W / 2 - rr, cy - Hh / 2 + rr), (cx + W / 2 - rr, cy + Hh / 2 - rr), (cx - W / 2 + rr, cy + Hh / 2 - rr)]
+                err = sorted(abs(dist_to_poly(p, inner) - rr) for p in corner)
+                cost = sum(e * e for e in err[:max(1, int(len(err) * 0.8))])
+                if best is None or cost < best[0]:
+                    best = (cost, rr)
+            r = best[1]; bw, tw, h = W - 2 * r, W - 2 * r, Hh - 2 * r
+            print(f"corner fit: radius {r:.3f} from {len(corner)} corner points")
         print(f"fit: middle ({cx:.3f}, {cy:.3f}), width {bw + 2 * r:.3f} (top {tw + 2 * r:.3f}), height {h + 2 * r:.3f}, "
               f"corner radius {r:.3f}; {kept} of {len(raw)} points kept, typical miss {1000 * med:.1f} mm")
         hull = rounded(cx, cy, bw, tw, h, r + a.grow)
     else:
         hull = simplify(convex_hull(pts), 0.0015)
-    text = "; ".join(f"{u:.3f},{v:.3f}" for u, v in hull)
+    text = "; ".join((f"{u:.5f},{v:.5f}" if a.fit else f"{u:.3f},{v:.3f}") for u, v in hull)
     print(f"outline = {text}")
     print(f"({len(hull)} points; u {min(p[0] for p in hull):.3f}..{max(p[0] for p in hull):.3f}, "
           f"v {min(p[1] for p in hull):.3f}..{max(p[1] for p in hull):.3f})")

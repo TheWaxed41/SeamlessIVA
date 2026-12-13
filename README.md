@@ -129,6 +129,13 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
 - **The editor.** With `editorInteriors` on (the toolbar window), opening a door makes an inactive copy of the
   part's interior (`EditorInteriors`; its props never start, so FreeIVA's tool meshes are skipped) and draws it
   through the door as in flight.
+- **Several doors on one hull mesh.** Cuts chain: each door's cut starts from the previous doors' result, keyed
+  by the doors already in it, so every door on a part (and on every copy of it) finds its hull.
+- **Keeping the interior inside** (`keepInsideHull`). On top of the convex-hull clip, `Carve.Without` takes convex
+  regions out of each interior mesh, cutting triangles across their sides: each door's doorway (its outline, and
+  the frame's inner outline, as a prism down to the frame's inner end, in a 4x4 grid of columns whose floors
+  follow the hull's curve), and the box the inside hatch's door fills at rest (3 cm deeper). The hatch doors are
+  never clipped, and a hatch prop's frame is not carved out of its own opening.
 - **FreeIVA.** Harmony postfix on `FreeIvaHatch.GetInteraction` and prefix on `SetDesiredOpen`: an EVA hatch whose
   part has a door (matched by airlock name, else the nearest within 0.5 m) opens the door while it's shut.
 

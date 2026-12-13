@@ -46,6 +46,9 @@ namespace SeamlessIVA
         Vector3 hatchPivot, hatchAxis; // in the interior's space
         float hatchScale = 1;          // its angle per degree of the outside door's
         bool hatchMoved;
+        // where the inside hatch's door stands at rest (door coordinates): the opening it fills
+        double hMinU, hMaxU, hMinV, hMaxV, hMinW, hMaxW;
+        bool haveHatchBox;
         // an attach node over this door (an end hatch): something attached there keeps it shut
         bool blocked;
         float blockCheck;
@@ -68,6 +71,18 @@ namespace SeamlessIVA
         }
 
         static readonly Dictionary<string, CutMeshes> cache = new Dictionary<string, CutMeshes>();
+
+        /// <summary>A hull mesh made by cutting doors: the stock mesh's vertex count, and the doors cut in it so
+        /// far (a part's doors cut its shared hull one after another, each in the hull the ones before left).</summary>
+        class CutHullInfo
+        {
+            public int OriginalVertices;
+            public List<string> Doors;
+        }
+
+        static readonly Dictionary<Mesh, CutHullInfo> cutHulls = new Dictionary<Mesh, CutHullInfo>();
+        // each door's cut (per part type, door and mesh), for parts whose hull already has it (copies in the editor)
+        static readonly Dictionary<string, CutMeshes> doorCuts = new Dictionary<string, CutMeshes>();
         static readonly HashSet<string> warned = new HashSet<string>();
 
         public bool WantOpen => Motion.WantOpen;
@@ -184,37 +199,58 @@ namespace SeamlessIVA
                 }
                 var root = RootOf(t, model);
                 if (ModelRoot == null) ModelRoot = root;
-                string key = Key(name);
-                if (!cache.TryGetValue(key, out var cut) && mf.sharedMesh.name.EndsWith(" hull", StringComparison.Ordinal))
+                string doorKey = Key(name);
+                var current = mf.sharedMesh;
+                cutHulls.TryGetValue(current, out var info);
+                int original = info != null ? info.OriginalVertices : current.vertexCount;
+                var before = info != null ? info.Doors : new List<string>();
+                bool alreadyIn = before.Contains(doorName);
+                CutMeshes cut;
+                if (alreadyIn)
                 {
-                    WarnOnce(key + ":copied", $"{part.partInfo.name}: hull '{name}' is already cut but not cached; door left off");
-                    continue;
+                    // this hull already has this door (a part copied in the editor): use the door's own pieces
+                    if (!doorCuts.TryGetValue(doorKey, out cut))
+                    {
+                        WarnOnce(doorKey + ":copied", $"{part.partInfo.name}: hull '{name}' already has door '{doorName}' but it is not cached; door left off");
+                        continue;
+                    }
                 }
-                if (cut == null)
+                else
                 {
-                    int expect = i < Config.MeshVertices.Count ? Config.MeshVertices[i] : -1;
-                    if (expect >= 0 && mf.sharedMesh.vertexCount != expect)
+                    string key = doorKey + (before.Count > 0 ? " after " + string.Join("+", before) : "");
+                    if (!cache.TryGetValue(key, out cut))
                     {
-                        cut = new CutMeshes { Problem = $"'{name}' has {mf.sharedMesh.vertexCount} vertices, not the stock model's {expect} (replaced by another mod?)" };
-                    }
-                    else if (!mf.sharedMesh.isReadable)
-                    {
-                        cut = new CutMeshes { Problem = $"'{name}' is not readable" };
-                    }
-                    else
-                    {
-                        var toPart = MeshBridge.ToAffine(root.worldToLocalMatrix * t.localToWorldMatrix);
-                        var data = MeshBridge.FromMesh(mf.sharedMesh);
-                        cut = Cut(data, toPart, Config.Shape, CutFacing.Outward, null, null, null, key);
-                        if (cut.Problem == null)
+                        int expect = i < Config.MeshVertices.Count ? Config.MeshVertices[i] : -1;
+                        if (info == null && current.name.EndsWith(" hull", StringComparison.Ordinal))
                         {
-                            var pts = new List<V3>(data.VertexCount);
-                            foreach (var p in data.Positions) pts.Add(toPart.Point(p));
-                            cut.Bound = new ConvexBound(pts);
+                            cut = new CutMeshes { Problem = $"'{name}' is already cut by something else" };
                         }
+                        else if (expect >= 0 && original != expect)
+                        {
+                            cut = new CutMeshes { Problem = $"'{name}' has {original} vertices, not the stock model's {expect} (replaced by another mod?)" };
+                        }
+                        else if (!current.isReadable)
+                        {
+                            cut = new CutMeshes { Problem = $"'{name}' is not readable" };
+                        }
+                        else
+                        {
+                            var toPart = MeshBridge.ToAffine(root.worldToLocalMatrix * t.localToWorldMatrix);
+                            var data = MeshBridge.FromMesh(current);
+                            cut = Cut(data, toPart, Config.Shape, CutFacing.Outward, null, null, null, key);
+                            if (cut.Problem == null)
+                            {
+                                var pts = new List<V3>(data.VertexCount);
+                                foreach (var p in data.Positions) pts.Add(toPart.Point(p));
+                                cut.Bound = new ConvexBound(pts);
+                                var doors = new List<string>(before) { doorName };
+                                cutHulls[cut.Hull] = new CutHullInfo { OriginalVertices = original, Doors = doors };
+                            }
+                        }
+                        cache[key] = cut;
+                        if (cut.Problem != null) Log.Warn($"{part.partInfo.name} door '{doorName}': {cut.Problem}; left off");
                     }
-                    cache[key] = cut;
-                    if (cut.Problem != null) Log.Warn($"{part.partInfo.name} door '{doorName}': {cut.Problem}; left off");
+                    if (cut.Problem == null) doorCuts[doorKey] = cut;
                 }
                 if (cut.Problem != null) continue;
                 if (!haveHinge)
@@ -228,7 +264,7 @@ namespace SeamlessIVA
                     Bound = cut.Bound;
                     haveHinge = true;
                 }
-                mf.sharedMesh = cut.Hull;
+                if (!alreadyIn) mf.sharedMesh = cut.Hull;
                 hullSwings.Add(Attach(t, mr, cut, "SeamlessDoor_" + doorName));
                 any = true;
             }
@@ -420,6 +456,7 @@ namespace SeamlessIVA
             hatchFor = model;
             hatchTried = true;
             hatchDoor = null;
+            haveHatchBox = false;
             hatchMoved = false;
             if (model == null || !haveHinge || Config.IvaHatch == "none") return;
             // door (ModelRoot) space -> part space -> the interior's space
@@ -451,15 +488,9 @@ namespace SeamlessIVA
             hatchDoor = best;
             hatchBase = model.transform.worldToLocalMatrix * best.localToWorldMatrix;
             double full = double.IsNaN(Config.IvaHatchAngle) ? Config.OpenAngle : Config.IvaHatchAngle;
-            if (Config.IvaHatchHinge == "outer")
-            {
-                hatchPivot = doorToModel.MultiplyPoint3x4(MeshBridge.V(hingePointDoor));
-                hatchAxis = doorToModel.MultiplyVector(MeshBridge.V(hingeAxisDoor)).normalized;
-                hatchScale = (float)(full / Config.OpenAngle);
-                return;
-            }
-            // its own edge: the hatch door's extent in door coordinates
+            // the hatch door's extent in door coordinates (at rest): the opening it fills, and its own edges
             double minU = double.MaxValue, maxU = double.MinValue, minV = double.MaxValue, maxV = double.MinValue, sumW = 0;
+            hMinW = double.MaxValue; hMaxW = double.MinValue;
             int nW = 0;
             foreach (var mf in best.GetComponentsInChildren<MeshFilter>(true))
             {
@@ -471,10 +502,21 @@ namespace SeamlessIVA
                     var c = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
                     shape.ToDoor(MeshBridge.V(toDoor.MultiplyPoint3x4(c)), out double u, out double v, out double w);
                     minU = Math.Min(minU, u); maxU = Math.Max(maxU, u); minV = Math.Min(minV, v); maxV = Math.Max(maxV, v);
+                    hMinW = Math.Min(hMinW, w); hMaxW = Math.Max(hMaxW, w);
                     sumW += w; nW++;
                 }
             }
             if (nW == 0) { hatchDoor = null; return; }
+            hMinU = minU; hMaxU = maxU; hMinV = minV; hMaxV = maxV;
+            haveHatchBox = true;
+            if (Config.IvaHatchHinge == "outer")
+            {
+                hatchPivot = doorToModel.MultiplyPoint3x4(MeshBridge.V(hingePointDoor));
+                hatchAxis = doorToModel.MultiplyVector(MeshBridge.V(hingeAxisDoor)).normalized;
+                hatchScale = (float)(full / Config.OpenAngle);
+                return;
+            }
+            // its own edge
             double hw = sumW / nW;
             V3 pa, pb;
             switch (Config.IvaHatchHinge)
@@ -494,14 +536,57 @@ namespace SeamlessIVA
             hatchScale = (float)(full / Config.OpenAngle);
         }
 
-        void PoseHatch()
+        /// <summary>The door of the interior's hatch that swings with this door (linked now if need be), or null.</summary>
+        internal Transform InsideHatch(InternalModel model)
         {
-            var model = Interior;
+            if (!Working) return null;
+            EnsureHatch(model);
+            return hatchDoor;
+        }
+
+        /// <summary>The doorway's pieces (door coordinates), from the frame's inner end outwards: for keeping the
+        /// interior out of it. The frame's inner end follows the hull's surface, unless the frame ends at an inner
+        /// outline (a flat face that deep); a door whose interior wall is cut (and swings with it) ends at that wall.</summary>
+        internal List<List<HalfSpace>> Doorway()
+        {
+            var shape = Config.Shape;
+            double depth = Config.IvaMeshes.Count > 0 ? Math.Min(shape.JambDepth, Config.IvaShape.DepthIn) : shape.JambDepth;
+            var map = skin;
+            Func<double, double, double> floor = shape.JambInner != null || map == null
+                ? (Func<double, double, double>)((u, v) => -depth)
+                : (u, v) => map.W(u, v) - depth;
+            return Carve.Doorway(shape, (u, v) => floor(u, v) + 0.003);
+        }
+
+        /// <summary>The opening the inside hatch fills, as a box in door coordinates (its door at rest, 3 cm deeper),
+        /// or null: whatever of the interior is in it blocks the way the hatch opens.</summary>
+        internal List<HalfSpace> HatchOpening(InternalModel model)
+        {
+            EnsureHatch(model);
+            if (hatchDoor == null || !haveHatchBox) return null;
+            var sh = Config.Shape;
+            V3 c = sh.Center, r = sh.R, u = sh.U, n = sh.N;
+            return new List<HalfSpace>
+            {
+                new HalfSpace(r, hMaxU + V3.Dot(r, c)), new HalfSpace(-r, -(hMinU + V3.Dot(r, c))),
+                new HalfSpace(u, hMaxV + V3.Dot(u, c)), new HalfSpace(-u, -(hMinV + V3.Dot(u, c))),
+                new HalfSpace(n, hMaxW + V3.Dot(n, c)), new HalfSpace(-n, -(hMinW - 0.03 + V3.Dot(n, c))),
+            };
+        }
+
+        void EnsureHatch(InternalModel model)
+        {
             if (model != hatchFor || !hatchTried)
             {
                 if (hatchDoor != null && hatchFor != null && hatchMoved) RestHatch();
                 LinkHatch(model);
             }
+        }
+
+        void PoseHatch()
+        {
+            var model = Interior;
+            EnsureHatch(model);
             if (hatchDoor == null || hatchFor == null) return;
             float angle = blocked ? 0 : (float)Motion.Angle * hatchScale;
             if (angle == 0 && !hatchMoved) return; // at rest: leave it to FreeIVA

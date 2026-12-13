@@ -34,6 +34,8 @@ namespace SeamlessIVA.Tests
             IslandCut();
             SideOnFaces();
             LoftedFrame();
+            TwoDoorsInOneHull();
+            DoorwayCarve();
             ShellNearHullOnly();
             BoundTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
@@ -235,6 +237,74 @@ namespace SeamlessIVA.Tests
             threw = false;
             try { DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null); } catch (FormatException) { threw = true; }
             Check(threw, "bad inside hatch hinge refused");
+        }
+
+        static void TwoDoorsInOneHull()
+        {
+            // a part's doors cut its hull one after another: the second cuts the hull the first left
+            var a = Square(0.2); a.Center = new V3(-0.5, 0, 0);
+            var b = Square(0.2); b.Center = new V3(0.5, 0, 0);
+            var first = HullCutter.Cut(Grid(2, 20), Affine.Identity, a, CutFacing.Outward);
+            Check(first.Ok, "first door: " + first.Problem);
+            if (!first.Ok) return;
+            var second = HullCutter.Cut(first.Hull, Affine.Identity, b, CutFacing.Outward);
+            Check(second.Ok, "second door in the cut hull: " + second.Problem);
+            if (!second.Ok) return;
+            bool InHole(V3 p, V3 c) => Math.Abs(p.X - c.X) < 0.199 && Math.Abs(p.Y - c.Y) < 0.199;
+            int inA = 0, inB = 0;
+            var pos = second.Hull.Positions;
+            foreach (var sub in second.Hull.Submeshes)
+            for (int k = 0; k + 2 < sub.Count; k += 3)
+            {
+                var m = (pos[sub[k]] + pos[sub[k + 1]] + pos[sub[k + 2]]) * (1.0 / 3);
+                if (InHole(m, a.Center)) inA++;
+                if (InHole(m, b.Center)) inB++;
+            }
+            Check(inA == 0 && inB == 0, $"both holes stay open ({inA}, {inB} triangles in them)");
+            Check(second.Residue == 0, "nothing left in the second hole");
+        }
+
+        static double MeshArea(MeshData m)
+        {
+            double area = 0;
+            foreach (var sub in m.Submeshes)
+                for (int k = 0; k + 2 < sub.Count; k += 3)
+                    area += V3.Cross(m.Positions[sub[k + 1]] - m.Positions[sub[k]], m.Positions[sub[k + 2]] - m.Positions[sub[k]]).Length / 2;
+            return area;
+        }
+
+        static void DoorwayCarve()
+        {
+            // a sheet across a 0.4 m doorway (door facing -z, so w = -z): the doorway's square is taken out of it
+            var shape = Square(0.2);
+            var region = Carve.Doorway(shape, (u, v) => -0.1);
+            var sheet = Grid(2, 7); // cells not lined up with the doorway, so triangles are cut
+            int cut = 0;
+            MeshData r = sheet;
+            foreach (var piece in region) { r = Carve.Without(r, Affine.Identity, piece, out int c); cut += c; }
+            Check(r != null && cut > 0, "doorway carved");
+            if (r == null) return;
+            Near(MeshArea(r), MeshArea(sheet) - 0.16, 1e-6, "area less the doorway");
+            // a sheet beyond the frame's inner end (inside the part, 0.2 m in) stays whole
+            var deep = Grid(2, 7);
+            for (int i = 0; i < deep.Positions.Count; i++) deep.Positions[i] = deep.Positions[i] + new V3(0, 0, 0.2);
+            int cut2 = 0;
+            MeshData r2 = deep;
+            foreach (var piece in region) { r2 = Carve.Without(r2, Affine.Identity, piece, out int c); cut2 += c; }
+            Check(ReferenceEquals(r2, deep) && cut2 == 0, "past the inner end: untouched");
+            // a frame's inner outline wider than the hole widens the doorway
+            shape.JambInner = new List<V2> { new V2(-0.3, -0.2), new V2(0.3, -0.2), new V2(0.3, 0.2), new V2(-0.3, 0.2) };
+            MeshData r3 = Grid(2, 7);
+            foreach (var piece in Carve.Doorway(shape, (u, v) => -0.1)) r3 = Carve.Without(r3, Affine.Identity, piece, out _);
+            Near(MeshArea(r3), MeshArea(sheet) - 0.24, 1e-6, "doorway takes in the inner outline");
+            // a floor that rises off to one side (a curved hull): a sheet 0.15 m in is carved only where the floor
+            // is deeper than it (u < -0.1: floor -0.2)
+            shape.JambInner = null;
+            var mid = Grid(2, 7);
+            for (int i = 0; i < mid.Positions.Count; i++) mid.Positions[i] = mid.Positions[i] + new V3(0, 0, 0.15);
+            MeshData r4 = mid;
+            foreach (var piece in Carve.Doorway(shape, (u, v) => u < -0.1 ? -0.2 : -0.05)) r4 = Carve.Without(r4, Affine.Identity, piece, out _);
+            Near(MeshArea(r4), MeshArea(mid) - 0.4 * 0.1, 1e-6, "a curved floor: only the deep cells");
         }
 
         static void LoftedFrame()

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using SeamlessIVA.Core;
 
 namespace SeamlessIVA
 {
@@ -88,7 +89,7 @@ namespace SeamlessIVA
             }
             hiddenSince = -1;
             if (!EnsureModel()) return true;
-            if (builtVersion != ShellVersion || items.Count == 0) Build();
+            if (builtVersion != ShellVersion || items.Count == 0 || builtKeep != Settings.KeepInsideHull) Build();
             Draw(cam);
             if (!editor) SetLight(Settings.CabinLight);
             return true;
@@ -130,16 +131,48 @@ namespace SeamlessIVA
             return true;
         }
 
+        bool builtKeep;
+
         void Build()
         {
             items.Clear();
             builtVersion = ShellVersion;
+            builtKeep = Settings.KeepInsideHull;
             // the part's outside, as a convex shape in its door's coordinates
             ModuleSeamlessDoor door = null;
             foreach (var d in ModuleSeamlessDoor.All)
                 if (d.part == Part && d.Bound != null && d.ModelRoot != null) { door = d; break; }
-            bool trim = Settings.TrimInteriors && door != null;
+            bool keep = Settings.KeepInsideHull && door != null;
+            bool trim = (Settings.TrimInteriors || keep) && door != null;
             Matrix4x4 toWorld = InternalToWorld();
+            // keeping the interior inside: each door's doorway is taken out of it, but never the doors' own pieces
+            // (the hatches that swing with them), which open out through it
+            var doorways = new List<KeyValuePair<ModuleSeamlessDoor, List<HalfSpace>>>();
+            var hatches = new HashSet<Transform>();   // the hatches' doors: never clipped
+            var hatchProps = new HashSet<Transform>(); // the rest of those props: not cleared from their own opening
+            var openings = new HashSet<List<HalfSpace>>();
+            foreach (var d in ModuleSeamlessDoor.All)
+            {
+                if (d.part != Part || d.ModelRoot == null || d.Config == null) continue;
+                var h = d.InsideHatch(model);
+                if (h != null)
+                {
+                    hatches.Add(h);
+                    var prop = h.GetComponentInParent<InternalProp>();
+                    if (prop != null) hatchProps.Add(prop.transform);
+                }
+                if (keep)
+                {
+                    foreach (var piece in d.Doorway()) doorways.Add(new KeyValuePair<ModuleSeamlessDoor, List<HalfSpace>>(d, piece));
+                    var opening = d.HatchOpening(model);
+                    if (opening != null)
+                    {
+                        doorways.Add(new KeyValuePair<ModuleSeamlessDoor, List<HalfSpace>>(d, opening));
+                        openings.Add(opening);
+                    }
+                }
+            }
+            int carved = 0;
             int trimmed = 0, dropped = 0;
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
@@ -151,14 +184,26 @@ namespace SeamlessIVA
                     var mf = r.GetComponent<MeshFilter>();
                     if (mf == null || mf.sharedMesh == null || IsMask(r)) continue;
                     var mesh = mf.sharedMesh;
-                    bool ours = r.name.StartsWith("SeamlessDoor_", StringComparison.Ordinal);
+                    bool ours = r.name.StartsWith("SeamlessDoor_", StringComparison.Ordinal) || Under(r.transform, hatches);
                     if (trim && !ours && mesh.isReadable)
                     {
-                        string key = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount;
+                        string key = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount + (keep ? "/kept" : "")
+                                     + "@" + At(model.transform.InverseTransformPoint(r.transform.position)) + At((Quaternion.Inverse(model.transform.rotation) * r.transform.rotation).eulerAngles);
                         if (!trimCache.TryGetValue(key, out var t))
                         {
                             var toBound = MeshBridge.ToAffine(door.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
-                            var clipped = door.Bound.Clip(MeshBridge.FromMesh(mesh), toBound, out int n);
+                            var data = MeshBridge.FromMesh(mesh);
+                            var clipped = door.Bound.Clip(data, toBound, out int n);
+                            bool inHatchProp = Under(r.transform, hatchProps);
+                            foreach (var dw in doorways)
+                            {
+                                if (clipped == null) break;
+                                if (inHatchProp && openings.Contains(dw.Value)) continue;
+                                var toDoor = MeshBridge.ToAffine(dw.Key.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
+                                clipped = Carve.Without(clipped, toDoor, dw.Value, out int c);
+                                n += c;
+                                if (c > 0) carved++;
+                            }
                             t = clipped == null ? null : n == 0 ? mesh : MeshBridge.ToMesh(clipped, mesh.name + " (inside the hull)");
                             trimCache[key] = t;
                         }
@@ -174,7 +219,15 @@ namespace SeamlessIVA
                 }
             }
             Log.Info($"interior view of {Part.partInfo.name} ('{model.internalName}'): {items.Count} renderers, " +
-                     (trim ? $"{trimmed} clipped and {dropped} hidden at the hull" : "not clipped"));
+                     (trim ? $"{trimmed} clipped and {dropped} hidden at the hull" + (keep ? $", {carved} out of doorways" : "") : "not clipped"));
+        }
+
+        bool Under(Transform t, HashSet<Transform> roots)
+        {
+            if (roots.Count == 0) return false;
+            for (var x = t; x != null && x != model.transform; x = x.parent)
+                if (roots.Contains(x)) return true;
+            return false;
         }
 
         /// <summary>Active, counting only the objects below the interior (an editor interior is itself inactive).</summary>
@@ -195,6 +248,9 @@ namespace SeamlessIVA
                 if (m != null && m.shader != null && m.shader.name.IndexOf("DepthMask", StringComparison.OrdinalIgnoreCase) >= 0) return true;
             return r.name.IndexOf("DepthMask", StringComparison.OrdinalIgnoreCase) >= 0;
         }
+
+        // identical props in different places clip differently
+        static string At(Vector3 p) => $"({p.x:0.000},{p.y:0.000},{p.z:0.000})";
 
         static string Path(Transform t)
         {
