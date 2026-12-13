@@ -44,6 +44,10 @@ namespace SeamlessIVA.Core
         /// <summary>The door carries a copy of the frame (just inside it) as a skirt: a plug that reaches down to the
         /// inside hatch and swings out whole (the Cupola's floor hatch).</summary>
         public bool Plug;
+        /// <summary>Where the plug ends, if not where the frame does: an outline (u, v) PlugDepth below the door
+        /// plane (the inside hatch's door, which is smaller than its frame).</summary>
+        public List<V2> PlugInner;
+        public double PlugDepth = double.NaN;
         /// <summary>Longest frame segment, so the frame follows a curved hull.</summary>
         public double Segment = 0.03;
         /// <summary>Texture coordinate used for the made-up faces (frame, back, edge); null = sampled from the

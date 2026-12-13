@@ -229,6 +229,8 @@ def main():
     ap.add_argument("--door")
     ap.add_argument("--angle", type=float, default=80)
     ap.add_argument("--view", default="out", choices=["out", "in", "side", "top", "corner"])
+    ap.add_argument("--eye", help="camera at r,u,n in the door's frame (right, up, out), metres; overrides --view")
+    ap.add_argument("--at", help="with --eye: look at r,u,n (default the door's middle)")
     ap.add_argument("--dist", type=float, default=2.2)
     ap.add_argument("--fov", type=float, default=40)
     ap.add_argument("--hide-iva-props", action="store_true")
@@ -311,6 +313,14 @@ def main():
     else:
         eye = [c[i] + n[i] * d * 0.3 + up[i] * d for i in range(3)]
     at = c if a.view != "in" else [c[i] + n[i] * 1.0 for i in range(3)]
+    if a.eye:
+        def door_point(t):
+            r_, u_, n_ = (float(x) for x in t.split(","))
+            upn = [x / math.sqrt(sum(y * y for y in right)) for x in right]
+            uu = [n[1] * upn[2] - n[2] * upn[1], n[2] * upn[0] - n[0] * upn[2], n[0] * upn[1] - n[1] * upn[0]]
+            return [c[i] + upn[i] * r_ + uu[i] * u_ + n[i] * n_ for i in range(3)]
+        eye = door_point(a.eye)
+        at = door_point(a.at) if a.at else c
     png = Path(a.out) if a.out else out_dir / f"{stem}_{'measure' if a.measure else a.view}_{int(a.angle)}.png"
     render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes + iva_meshes,
               "eye": eye, "at": at, "up": up, "fov": a.fov, "out": str(png.resolve()),

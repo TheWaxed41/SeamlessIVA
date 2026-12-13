@@ -376,14 +376,32 @@ namespace SeamlessIVA.Core
                 {
                     // the skirt: the frame again, 3 mm inside it, facing out (towards the frame), on the door
                     const double inset = 0.003;
+                    var plugBottom = bottom;
+                    Func<int, double> plugW = BottomW;
+                    if (shape.PlugInner != null && shape.PlugInner.Count >= 3)
+                    {
+                        var tmp = new DoorShape { Outline = shape.PlugInner };
+                        var pin = tmp.ConvexCcwOutline(out _);
+                        if (pin != null)
+                        {
+                            var pmid = tmp.OutlineCentroid;
+                            plugBottom = new V2[ringN];
+                            for (int k = 0; k < ringN; k++) plugBottom[k] = RayHit(pin, pmid, ring[k] - centre);
+                        }
+                    }
+                    if (!double.IsNaN(shape.PlugDepth))
+                    {
+                        double pd = shape.PlugDepth;
+                        plugW = k => -pd * outSign;
+                    }
                     for (int k = 0; k < ringN; k++)
                     {
                         int k1 = (k + 1) % ringN;
                         V3 n0 = InwardAt(k), n1 = InwardAt(k1);
                         V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - 0.001 * outSign) + n0 * inset;
                         V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - 0.001 * outSign) + n1 * inset;
-                        V3 bot0 = shape.ToPart(bottom[k].X, bottom[k].Y, BottomW(k)) + n0 * inset;
-                        V3 bot1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, BottomW(k1)) + n1 * inset;
+                        V3 bot0 = shape.ToPart(plugBottom[k].X, plugBottom[k].Y, plugW(k)) + n0 * inset;
+                        V3 bot1 = shape.ToPart(plugBottom[k1].X, plugBottom[k1].Y, plugW(k1)) + n1 * inset;
                         Quad(leaf, plainSubmesh, top0, top1, bot1, bot0, -n0, -n1, -(n0 + n1) * 0.5);
                     }
                 };

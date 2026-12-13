@@ -106,6 +106,8 @@ namespace SeamlessIVA.Core
             sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
             if ((s = get("jambInner")) != null) sh.JambInner = DoorShape.ParseOutline(s);
             if ((s = get("plug")) != null) sh.Plug = bool.Parse(s.Trim());
+            if ((s = get("plugInner")) != null) sh.PlugInner = DoorShape.ParseOutline(s);
+            sh.PlugDepth = Num(get, "plugDepth", double.NaN);
             if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
             if ((s = get("plainAt")) != null) sh.PlainAt = DoorShape.ParseV2(s);
 

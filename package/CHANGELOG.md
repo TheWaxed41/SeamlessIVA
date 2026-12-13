@@ -1,5 +1,11 @@
 # SeamlessIVA changelog
 
+## 0.2.7
+
+- Mk1-3 top hatch: the door is exactly the size of FreeIVA's hatch door inside, and they open together.
+- PPD-12 Cupola floor hatch: the cone now reaches the hatch door inside (it stopped 3 cm short and too wide).
+- Mk1 Lander Can top hatch: a cone down to the hatch inside too, swinging out with it as one piece.
+
 ## 0.2.6
 
 - Mk1 and Mk1-3 pods: opening the side hatch no longer swings the top hatch's inside door. Each inside hatch now

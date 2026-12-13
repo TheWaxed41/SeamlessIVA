@@ -80,7 +80,9 @@ along the door's right, `v` along its up.
    `jambInner`/`jambDepth` for a frame from the door to that prop's face. The prop's door swings with the door:
    `ivaHatchHinge = outer` (default: as one thick door) or `left|right|top|bottom` with `ivaHatchAngle = -95`
    (inwards on its own edge, for hatches deep in the part); `ivaHatch = <prop>|auto|none`.
-   With `plug = true` the door carries the frame as a cone down to that hatch (a big door over a small hatch).
+   With `plug = true` the door carries the frame as a cone down to that hatch (a big door over a small hatch);
+   `plugInner`/`plugDepth` end it at the hatch's door instead (FreeIVA's round hatch door: r 0.22, its outer face
+   0.013 m outside the prop's middle; the props' +y points into the part).
 9. End hatches: `python3 tools/enddoor.py <part> <node> [--radius R] [--airlock A] --out <cfg>` drafts a door where
    the node's axis meets the hull, with `attachNode = <node>`: the door is shut and its buttons hidden while
    something is attached there. `title` names a door in the part menu ("Open <title>").
