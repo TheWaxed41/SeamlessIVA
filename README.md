@@ -181,6 +181,13 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   shipped. The preview does the same (`tools/blender/texraw.py` moves textures to and from raw floats);
   `SIVA_PAINT_DEBUG=1` shows the mapped pixels (green) and the cleared ones (red). `tools/texmap.py` maps door
   points to texture pixels.
+- **Interior fixes at load** (no stock interior is shipped). `ivaClear = mesh, ...` cuts the door's outline out
+  of interior meshes to `ivaClearDepth` (default 0.15 m) and drops what it cut, nothing swinging (the Mk3 Cockpit's
+  own door frame behind FreeIVA's ring). `ivaPanel = name`, `ivaPanelLike = wall`, `ivaPanelShift = m` moves a
+  panel along the door's normal and gives it the wall's material, each vertex taking the uv the wall's nearest
+  coplanar triangle has there, extrapolated where the wall was cut away (`Core/IvaPanel.cs`; FreeIVA's plate round
+  the Mk3 Cockpit's rear hatch). Both run in `ModuleSeamlessDoor.CutShell`, so IVA and the outside view see them.
+  The preview applies FreeIVA's `DeleteInternalObject` too (the Mk3's Object001, a closed door, hid the problem).
 - **Editor hulls off** (`editorHideHulls`). In the editor, crewed parts with doors hide their own renderers and show
   their interiors alone (no lining), to look for gaps.
 - **Always drawn** (`alwaysShowInteriors`). The interior views are made with every door shut too.

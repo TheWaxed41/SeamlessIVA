@@ -133,8 +133,8 @@ def cut_targets(assets, internal):
     cutoutTargetTransformName) and its Cut nodes (tool -> target)."""
     import re
     if not assets or not internal:
-        return {"hatch": [], "cuts": []}
-    names, cuts = set(), set()
+        return {"hatch": [], "cuts": [], "delete": []}
+    names, cuts, delete = set(), set(), set()
     for f in (Path(assets) / "FreeIva").rglob("*.cfg"):
         text = f.read_text(errors="ignore")
         if not re.search(re.escape(internal) + r"\b", text):
@@ -144,7 +144,9 @@ def cut_targets(assets, internal):
             kv = dict((k, v.strip()) for k, v in re.findall(r"(\w+)\s*=\s*(\S+)", body))
             if kv.get("tool") and kv.get("target"):
                 cuts.add((kv["tool"], kv["target"]))
-    return {"hatch": sorted(names), "cuts": sorted(cuts)}
+        for body in re.findall(r"\bDeleteInternalObject\s*\{([^}]*)\}", text):
+            delete.update(re.findall(r"objectName\s*=\s*([^/\n]+?)\s*(?://[^\n]*)?$", body, re.M))
+    return {"hatch": sorted(names), "cuts": sorted(cuts), "delete": sorted(delete)}
 
 
 def find_hatch(assets, internal, door, frame, hinge, angle, others=()):
@@ -314,6 +316,18 @@ def main():
         print(f"  {mm['name']}: {mm['vertices']} vertices")
     if a.iva and iva_meshes:
         job["ivaMeshes"] = export(a.iva, iva_meshes, IVA_PLACEMENT)
+    iva_clear = [x.strip() for x in door.get("ivaClear", "").split(",") if x.strip()]
+    if a.iva and iva_clear:
+        job["ivaClear"] = export(a.iva, iva_clear, IVA_PLACEMENT)
+    panel = door.get("ivaPanel", "").strip()
+    if a.iva and panel and a.assets and a.internal:
+        # the panel is in the interior's model or one FreeIVA adds; the wall in the interior's model
+        _, extra, _ = ivaprops.props(a.assets, a.internal)
+        for mu in [a.iva] + [str(e) for e in extra]:
+            got = export(mu, [panel], IVA_PLACEMENT)
+            if got:
+                job["ivaPanel"] = {"panel": got[0], "like": export(a.iva, [door.get("ivaPanelLike", "").strip()], IVA_PLACEMENT)[0]}
+                break
 
     out_dir = ROOT / "build" / "preview"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -383,8 +397,10 @@ def main():
         e_, _, t_ = v.partition("@")
         more.append({"eye": door_point(e_), "at": door_point(t_) if t_ else c})
     png = Path(a.out) if a.out else out_dir / f"{stem}_{'measure' if a.measure else a.view}_{int(a.angle)}.png"
-    render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes, "hideIva": iva_meshes,
-              "cutTargets": cut_targets(a.assets, a.internal),
+    ct = cut_targets(a.assets, a.internal)
+    render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes, "hideIva": iva_meshes + iva_clear,
+              "hideObj": ct.get("delete", []) + ([panel] if panel else []),
+              "cutTargets": ct,
               "eye": eye, "at": at, "up": up, "fov": a.fov, "out": str(png.resolve()),
               "hideIvaProps": a.hide_iva_props, "solid": a.solid, "noHull": a.no_hull,
               "props": props, "swing": swing, "res": a.res, "painted": painted}

@@ -1,5 +1,14 @@
 # SeamlessIVA changelog
 
+## 0.2.14
+
+- Mk3 Cockpit, side doors: the black border inside FreeIVA's hatch ring is gone. It was the interior's own door
+  frame, 8 cm in, with a rectangular hole; the doorway is now cleared through it.
+- Mk3 Cockpit, rear hatch: the plate FreeIVA puts round it sits just behind the wall and takes the wall's texture.
+  It stood 6 mm out and was flat grey.
+- Fixes to interiors are made as the interior loads (no interior file is shipped): `ivaClear` cuts the door's
+  outline out of interior meshes, `ivaPanel` fits a panel into the wall it covers.
+
 ## 0.2.13
 
 - Mk3 Cockpit: the side doors are the shape and size of FreeIVA's hatch inside them (0.88 x 0.71 m, rounded; they

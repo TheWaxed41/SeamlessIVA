@@ -364,7 +364,7 @@ namespace SeamlessIVA
             shellFor = Interior;
             shellSwings.Clear();
             shellTried = true;
-            if (shellFor == null || Config.IvaMeshes.Count == 0 || !haveHinge) return;
+            if (shellFor == null || !Config.AnyIvaWork || !haveHinge) return;
             string internalName = shellFor.internalName;
             if (Config.IvaInternal.Length > 0 && internalName != Config.IvaInternal)
             {
@@ -404,6 +404,89 @@ namespace SeamlessIVA
                 shellSwings.Add(Attach(t, mr, cut, "SeamlessDoor_" + doorName));
                 InteriorView.ShellVersion++;
             }
+            foreach (var name in Config.IvaClear) ClearShell(name, internalName, partToDoor * internalToPart);
+            if (Config.IvaPanelName.Length > 0) FitPanel(internalName, partToDoor * internalToPart);
+        }
+
+        /// <summary>Cuts the door's outline out of an interior mesh to ivaClearDepth and drops what was cut.</summary>
+        void ClearShell(string name, string internalName, Matrix4x4 internalToDoor)
+        {
+            Transform t = shellFor.FindModelTransform(name);
+            var mf = t != null ? t.GetComponent<MeshFilter>() : null;
+            if (mf == null || mf.sharedMesh == null)
+            {
+                WarnOnce(Key("ivaClear:" + name), $"{part.partInfo.name} door '{doorName}': IVA mesh '{name}' not found in '{internalName}'");
+                return;
+            }
+            if (mf.sharedMesh.name.EndsWith(" cleared", StringComparison.Ordinal)) return;
+            string key = Key("ivaClear:" + internalName + ":" + name + ":" + mf.sharedMesh.vertexCount);
+            if (!cache.TryGetValue(key, out var cut))
+            {
+                if (!mf.sharedMesh.isReadable)
+                {
+                    cut = new CutMeshes { Problem = $"IVA mesh '{name}' is not readable" };
+                }
+                else
+                {
+                    var iv = Config.IvaShape;
+                    var shape = new DoorShape
+                    {
+                        Center = iv.Center, Normal = iv.Normal, Up = iv.Up, Outline = iv.Outline, HingeA = iv.HingeA, HingeB = iv.HingeB,
+                        DepthOut = iv.DepthOut, DepthIn = Config.IvaClearDepth, SearchDepth = iv.SearchDepth, MinFacing = iv.MinFacing,
+                        IslandDepth = 0, LeafThickness = 0, JambDepth = 0, LeafBack = false,
+                    };
+                    var toDoor = MeshBridge.ToAffine(internalToDoor * shellFor.transform.worldToLocalMatrix * t.localToWorldMatrix);
+                    var r = HullCutter.Cut(MeshBridge.FromMesh(mf.sharedMesh), toDoor, shape, CutFacing.Inward, hingeA, hingeB, skin);
+                    cut = r.Ok ? new CutMeshes { Hull = MeshBridge.ToMesh(r.Hull, key + " cleared") } : new CutMeshes { Problem = r.Problem };
+                    if (r.Ok) Log.Info($"cleared {key}: {r.TrianglesCut} triangles cut, {r.Leaf.TriangleCount} dropped");
+                }
+                cache[key] = cut;
+                if (cut.Problem != null) Log.Warn($"{part.partInfo.name} door '{doorName}' (clearing '{name}'): {cut.Problem}");
+            }
+            if (cut.Problem != null) return;
+            mf.sharedMesh = cut.Hull;
+            InteriorView.ShellVersion++;
+        }
+
+        /// <summary>Fits an interior panel into the wall it covers (<see cref="IvaPanel"/>).</summary>
+        void FitPanel(string internalName, Matrix4x4 internalToDoor)
+        {
+            Transform t = shellFor.FindModelTransform(Config.IvaPanelName), l = shellFor.FindModelTransform(Config.IvaPanelLike);
+            var mf = t != null ? t.GetComponent<MeshFilter>() : null;
+            var mr = t != null ? t.GetComponent<MeshRenderer>() : null;
+            var lf = l != null ? l.GetComponent<MeshFilter>() : null;
+            var lr = l != null ? l.GetComponent<MeshRenderer>() : null;
+            if (mf == null || mr == null || lf == null || lr == null || mf.sharedMesh == null || lf.sharedMesh == null)
+            {
+                WarnOnce(Key("ivaPanel"), $"{part.partInfo.name} door '{doorName}': panel '{Config.IvaPanelName}' or wall '{Config.IvaPanelLike}' not found in '{internalName}'");
+                return;
+            }
+            if (mf.sharedMesh.name.EndsWith(" fitted", StringComparison.Ordinal)) return;
+            string key = Key("ivaPanel:" + internalName + ":" + mf.sharedMesh.vertexCount);
+            if (!cache.TryGetValue(key, out var fit))
+            {
+                if (!mf.sharedMesh.isReadable || !lf.sharedMesh.isReadable)
+                {
+                    fit = new CutMeshes { Problem = "panel or wall mesh not readable" };
+                }
+                else
+                {
+                    var panelToDoor = MeshBridge.ToAffine(internalToDoor * shellFor.transform.worldToLocalMatrix * t.localToWorldMatrix);
+                    var likeToDoor = MeshBridge.ToAffine(internalToDoor * shellFor.transform.worldToLocalMatrix * l.localToWorldMatrix);
+                    var m = IvaPanel.Fit(MeshBridge.FromMesh(mf.sharedMesh), panelToDoor, MeshBridge.FromMesh(lf.sharedMesh), likeToDoor,
+                                         Config.Shape, Config.IvaPanelShift, out int matched);
+                    fit = new CutMeshes { Hull = MeshBridge.ToMesh(m, key + " fitted") };
+                    Log.Info($"fitted {key}: {matched} of {m.VertexCount} vertices on the wall's texture");
+                }
+                cache[key] = fit;
+                if (fit.Problem != null) Log.Warn($"{part.partInfo.name} door '{doorName}' (panel): {fit.Problem}");
+            }
+            if (fit.Problem != null) return;
+            mf.sharedMesh = fit.Hull;
+            var mats = new Material[Math.Max(1, fit.Hull.subMeshCount)];
+            for (int i = 0; i < mats.Length; i++) mats[i] = lr.sharedMaterial;
+            mr.sharedMaterials = mats;
+            InteriorView.ShellVersion++;
         }
 
         // ------------------------------------------------------------------ every frame
@@ -585,9 +668,8 @@ namespace SeamlessIVA
         internal Region Doorway()
         {
             var shape = Config.Shape;
-            double depth = Config.IvaMeshes.Count > 0 ? Math.Min(shape.JambDepth, Config.IvaShape.DepthIn) : shape.JambDepth;
             var map = skin;
-            return Carve.Lining(shape, (u, v) => map != null ? map.W(u, v) : 0, depth, 0.003);
+            return Carve.Lining(shape, (u, v) => map != null ? map.W(u, v) : 0, Config.DoorwayDepth, 0.003);
         }
 
         /// <summary>The space the outside door takes when shut (door coordinates, as convex pieces): from its back face

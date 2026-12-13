@@ -81,8 +81,7 @@ static class Program
                     var sk = r.Skin;
                     Func<double, double, double> top = (u, v) => sk != null ? sk.W(u, v) : 0;
                     var shape = cfg.Shape;
-                    double depth = cfg.IvaMeshes.Count > 0 ? Math.Min(shape.JambDepth, cfg.IvaShape.DepthIn) : shape.JambDepth;
-                    var doorway = Carve.Lining(shape, top, depth, 0.003);
+                    var doorway = Carve.Lining(shape, top, cfg.DoorwayDepth, 0.003);
                     var plain = new DoorShape { Outline = shape.Outline, Center = shape.Center, Normal = shape.Normal, Up = shape.Up };
                     var leafSpace = cfg.IvaHatchTrim
                         ? Carve.Lining(shape.JambInner == null ? shape : plain, top, Math.Max(shape.LeafThickness, 0.005) + 0.002, 0, 4) : null;
@@ -99,6 +98,34 @@ static class Program
                 Piece(sb, ref first, name + "_door", iva, r.Leaf, toPart * rot);
                 if (r.Jamb != null) Piece(sb, ref first, name + "_frame", iva, r.Jamb, toPart);
             }
+        }
+        // as ModuleSeamlessDoor.ClearShell and FitPanel do to the interior
+        if (job.TryGetProperty("ivaClear", out var clearList) && hingeA != null)
+            foreach (var m in clearList.EnumerateArray())
+            {
+                var mesh = ReadMesh(m);
+                var toPart = ReadAffine(m.GetProperty("meshToPart"));
+                var iv = cfg.IvaShape;
+                var shape = new DoorShape
+                {
+                    Center = iv.Center, Normal = iv.Normal, Up = iv.Up, Outline = iv.Outline, HingeA = iv.HingeA, HingeB = iv.HingeB,
+                    DepthOut = iv.DepthOut, DepthIn = cfg.IvaClearDepth, SearchDepth = iv.SearchDepth, MinFacing = iv.MinFacing,
+                    IslandDepth = 0, LeafThickness = 0, JambDepth = 0, LeafBack = false,
+                };
+                var r = HullCutter.Cut(mesh, toPart, shape, CutFacing.Inward, hingeA, hingeB, skin);
+                string name = m.GetProperty("name").GetString();
+                Console.WriteLine(r.Ok ? $"cleared IVA {name}: {r.TrianglesCut} triangles cut, {r.Leaf.TriangleCount} dropped" : $"IVA {name} (clear): {r.Problem}");
+                if (r.Ok) Piece(sb, ref first, name + "_hull", true, r.Hull, toPart);
+            }
+        if (job.TryGetProperty("ivaPanel", out var panel))
+        {
+            var pm = panel.GetProperty("panel");
+            var lm = panel.GetProperty("like");
+            var p2 = ReadAffine(pm.GetProperty("meshToPart"));
+            var fitted = IvaPanel.Fit(ReadMesh(pm), p2, ReadMesh(lm), ReadAffine(lm.GetProperty("meshToPart")), cfg.Shape, cfg.IvaPanelShift, out int matched);
+            Console.WriteLine($"panel {pm.GetProperty("name").GetString()}: {matched} of {fitted.VertexCount} vertices on the wall's texture");
+            // named for the wall, whose material it takes
+            Piece(sb, ref first, lm.GetProperty("name").GetString() + "_panel", true, fitted, p2);
         }
         sb.Append("],\"hinge\":").Append(hingeJson).Append(",\"trim\":").Append(trimJson).Append('}');
         File.WriteAllText(args[1], sb.ToString());

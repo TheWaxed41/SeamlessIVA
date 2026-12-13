@@ -45,6 +45,18 @@ namespace SeamlessIVA.Core
         /// <summary>Draw the inside hatch's door without what of it stands through the shut outside door (off where
         /// the outside door is only a ring round the hatch, which fills its middle).</summary>
         public bool IvaHatchTrim = true;
+        public double DoorwayDepth => IvaMeshes.Count > 0 ? Math.Min(Shape.JambDepth, IvaShape.DepthIn) : Shape.JambDepth;
+
+        /// <summary>Interior meshes the door's outline is cut out of (to IvaClearDepth into the cabin) and thrown away,
+        /// nothing swinging: the interior's own door frame behind FreeIVA's hatch ring (Mk3 Cockpit).</summary>
+        public List<string> IvaClear = new List<string>();
+        public double IvaClearDepth = 0.15;
+        /// <summary>An interior panel fitted into the wall it covers (<see cref="IvaPanel"/>): moved IvaPanelShift
+        /// along the door's normal, given IvaPanelLike's material and texture coordinates.</summary>
+        public string IvaPanelName = "", IvaPanelLike = "";
+        public double IvaPanelShift;
+        public bool AnyIvaWork => IvaMeshes.Count > 0 || IvaClear.Count > 0 || IvaPanelName.Length > 0;
+
         /// <summary>How the door repaints the hull's texture round it (paint* keys); nothing by default.</summary>
         public PaintSpec Paint = new PaintSpec();
 
@@ -118,6 +130,11 @@ namespace SeamlessIVA.Core
             if ((s = get("plainAt")) != null) sh.PlainAt = DoorShape.ParseV2(s);
 
             c.Paint = PaintSpec.Read(get);
+            if ((s = get("ivaClear")) != null) c.IvaClear = List(s);
+            c.IvaClearDepth = Num(get, "ivaClearDepth", c.IvaClearDepth);
+            if ((s = get("ivaPanel")) != null) c.IvaPanelName = s.Trim();
+            if ((s = get("ivaPanelLike")) != null) c.IvaPanelLike = s.Trim();
+            c.IvaPanelShift = Num(get, "ivaPanelShift", 0);
 
             var iv = c.IvaShape;
             iv.Center = sh.Center;

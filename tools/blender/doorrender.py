@@ -191,6 +191,8 @@ def main():
                 ob.rotation_mode = "QUATERNION"
                 ob.rotation_quaternion = (0, 0, 0.70710678, -0.70710678) if iva else (1, 0, 0, 0)
             base = ob.name.split(".")[0].split("\u2227")[0]  # the importer appends "∧" to object names
+            if ob.type == "MESH":
+                originals.setdefault((base, iva), ob)   # cut pieces and fitted panels take their materials
             if base in (spec.get("hideIva", []) if iva else spec["hide"]) and ob.type == "MESH":
                 originals[(base, iva)] = ob
                 ob.hide_render = True
@@ -256,7 +258,8 @@ def main():
             if not left:
                 ob.hide_render = True
         print(f"interior trimmed: {changed} triangles cut")
-    for nm in (os.environ.get("SIVA_HIDE_OBJ") or "").split(","):
+    # what FreeIVA deletes from the interior (DeleteInternalObject) and panels drawn fitted (ivaPanel)
+    for nm in (os.environ.get("SIVA_HIDE_OBJ") or "").split(",") + list(spec.get("hideObj") or []):
         for ob in bpy.data.objects:
             if nm and base_name(ob) == nm:
                 ob.hide_render = True

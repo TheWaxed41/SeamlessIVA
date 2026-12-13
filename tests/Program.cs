@@ -41,6 +41,7 @@ namespace SeamlessIVA.Tests
             ShellNearHullOnly();
             BoundTests();
             HullPaintTests();
+            IvaPanelTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -93,6 +94,35 @@ namespace SeamlessIVA.Tests
             Near(glow.Px[Px(0.22, 0) * 4], 0, 1e-6, "line dark in the glow");
             Near(HullPaint.RoundedBox(new V2(0.3, 0), new V2(0.2, 0.1), 0.03), 0.1, 1e-9, "rounded box distance");
             Near(HullPaint.SignedDistance(shape.Outline, new V2(0, 0)), -0.2, 1e-9, "signed distance inside");
+        }
+
+        static void IvaPanelTests()
+        {
+            // a wall in z = 0 facing -z, uv = (x, y) / 4, with a hole in the middle (only its rim triangles); a
+            // panel 6 mm in front of it (z = -0.006) with flat uvs
+            var wall = new MeshData { Uv = new List<V2>() };
+            void Quad(MeshData m, double x0, double y0, double x1, double y1, double z, bool uvFromXy)
+            {
+                int b = m.VertexCount;
+                foreach (var p in new[] { new V3(x0, y0, z), new V3(x1, y0, z), new V3(x1, y1, z), new V3(x0, y1, z) })
+                {
+                    m.Positions.Add(p);
+                    m.Uv.Add(uvFromXy ? new V2(p.X / 4, p.Y / 4) : new V2(0.9, 0.9));
+                }
+                if (m.Submeshes.Count == 0) m.Submeshes.Add(new List<int>());
+                m.Submeshes[0].AddRange(new[] { b, b + 2, b + 1, b, b + 3, b + 2 });
+            }
+            Quad(wall, -1, -1, 1, -0.5, 0, true);
+            Quad(wall, -1, 0.5, 1, 1, 0, true);
+            var panel = new MeshData { Uv = new List<V2>() };
+            Quad(panel, -0.6, -0.6, 0.6, 0.6, -0.006, false);
+            var shape = new DoorShape { Center = new V3(0, 0, 0.3), Normal = new V3(0, 0, 1), Up = new V3(0, 1, 0) };
+            var fit = IvaPanel.Fit(panel, Affine.Identity, wall, Affine.Identity, shape, 0.007, out int matched);
+            Check(matched == 4, "every panel corner on the wall's texture (" + matched + ")");
+            Near(fit.Positions[0].Z, 0.001, 1e-12, "panel moved 1 mm behind the wall");
+            Near(fit.Uv[2].X, 0.15, 1e-9, "panel corner takes the wall's u there");
+            Near(fit.Uv[2].Y, 0.15, 1e-9, "panel corner takes the wall's v there");
+            Near(fit.Uv[0].Y, -0.15, 1e-9, "panel corner's v from the wall below");
         }
 
         static MeshData Merge(MeshData a, MeshData b)
