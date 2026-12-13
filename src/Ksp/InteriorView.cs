@@ -36,7 +36,14 @@ namespace SeamlessIVA
             public Material[] Mats;
             public SkinnedMeshRenderer Skinned;
             public Mesh Baked;
+            /// <summary>Drawn where it is in the world (the hull's lining), not moved from the interior's space.</summary>
+            public bool World;
         }
+
+        // the hulls' insides: their meshes turned inside out, per hull mesh
+        static readonly Dictionary<string, Mesh> liningCache = new Dictionary<string, Mesh>();
+        // per trimmed renderer: points on what the hull clip took away (where the interior stood out of the hull)
+        static readonly Dictionary<string, List<V3>> outsideCache = new Dictionary<string, List<V3>>();
 
         // trimmed meshes per part type and renderer path: null = draw nothing
         static readonly Dictionary<string, Mesh> trimCache = new Dictionary<string, Mesh>();
@@ -57,8 +64,8 @@ namespace SeamlessIVA
         {
             if (editor)
             {
-                if (!Settings.EditorInteriors || Part == null) return false;
-                if (Settings.AlwaysShowInteriors) return true;
+                if (Part == null || !(Settings.EditorInteriors || Settings.EditorHideHulls)) return false;
+                if (Settings.AlwaysShowInteriors || (Settings.EditorHideHulls && Part.CrewCapacity > 0)) return true;
                 foreach (var d in ModuleSeamlessDoor.All)
                     if (d.part == Part && d.IsAjar) return true;
                 return false;
@@ -90,7 +97,7 @@ namespace SeamlessIVA
             }
             hiddenSince = -1;
             if (!EnsureModel()) return true;
-            if (builtVersion != ShellVersion || items.Count == 0 || builtKeep != Settings.KeepInsideHull) Build();
+            if (builtVersion != ShellVersion || items.Count == 0 || builtKeep != Settings.KeepInsideHull || builtHide != Settings.EditorHideHulls) Build();
             Draw(cam);
             if (!editor) SetLight(Settings.CabinLight);
             return true;
@@ -132,13 +139,14 @@ namespace SeamlessIVA
             return true;
         }
 
-        bool builtKeep;
+        bool builtKeep, builtHide;
 
         void Build()
         {
             items.Clear();
             builtVersion = ShellVersion;
             builtKeep = Settings.KeepInsideHull;
+            builtHide = Settings.EditorHideHulls;
             // the part's outside, as a convex shape in its door's coordinates
             ModuleSeamlessDoor door = null;
             foreach (var d in ModuleSeamlessDoor.All)
@@ -151,6 +159,9 @@ namespace SeamlessIVA
             var doorways = new List<KeyValuePair<ModuleSeamlessDoor, Region>>();
             var hatches = new HashSet<Transform>();   // the hatches' doors: clipped to the hull only, at rest
             var hatchOwner = new Dictionary<Transform, ModuleSeamlessDoor>();
+            // the inside hatches' whole props (their frames round the way in): clipped to the hull, never carved out
+            // of the doorway, which they line
+            var hatchProps = new HashSet<Transform>();
             foreach (var d in ModuleSeamlessDoor.All)
             {
                 if (d.part != Part || d.ModelRoot == null || d.Config == null) continue;
@@ -159,6 +170,8 @@ namespace SeamlessIVA
                 {
                     hatches.Add(h);
                     hatchOwner[h] = d;
+                    var prop = h.GetComponentInParent<InternalProp>();
+                    if (prop != null) hatchProps.Add(prop.transform);
                 }
                 if (keep)
                 {
@@ -169,6 +182,7 @@ namespace SeamlessIVA
             }
             int carved = 0;
             int trimmed = 0, dropped = 0;
+            var outside = new List<V3>();
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
                 // an editor interior never starts: FreeIVA hasn't put away its tools (the meshes that cut the shell
@@ -214,14 +228,19 @@ namespace SeamlessIVA
                     {
                         string key = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount + (keep ? "/kept" : "")
                                      + "@" + At(model.transform.InverseTransformPoint(r.transform.position)) + At((Quaternion.Inverse(model.transform.rotation) * r.transform.rotation).eulerAngles);
+                        bool hatchFrame = HatchOf(r.transform, hatchProps) != null;
+                        if (hatchFrame) key += "/hatch frame";
                         if (!trimCache.TryGetValue(key, out var t))
                         {
                             var toBound = MeshBridge.ToAffine(door.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
                             var data = MeshBridge.FromMesh(mesh);
                             var clipped = door.Bound.Clip(data, toBound, out int n);
+                            var cut = new List<V3>();
+                            if (n > 0) Lining.AddOutside(door.Bound, data, toBound, cut);
+                            outsideCache[key] = cut;
                             foreach (var dw in doorways)
                             {
-                                if (clipped == null) break;
+                                if (clipped == null || hatchFrame) break;
                                 var toDoor = MeshBridge.ToAffine(dw.Key.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
                                 clipped = Carve.Without(clipped, toDoor, dw.Value, out int c);
                                 n += c;
@@ -230,6 +249,7 @@ namespace SeamlessIVA
                             t = clipped == null ? null : n == 0 ? mesh : MeshBridge.ToMesh(clipped, mesh.name + " (inside the hull)");
                             trimCache[key] = t;
                         }
+                        if (outsideCache.TryGetValue(key, out var cutAway)) outside.AddRange(cutAway);
                         if (t == null) { dropped++; continue; }
                         if (t != mesh) trimmed++;
                         mesh = t;
@@ -241,8 +261,39 @@ namespace SeamlessIVA
                     items.Add(new Item { T = r.transform, Go = r.gameObject, Skinned = smr, Mats = r.sharedMaterials, Baked = new Mesh() });
                 }
             }
+            // the hull's inside, behind the interior: where the interior is clipped at the hull (an interior bigger
+            // than its part) the hull's inside shows through the door, not the world beyond it; only there (the hull
+            // elsewhere would cover what the interior's windows look out at)
+            int lined = 0;
+            if (trim && outside.Count > 0 && !(editor && Settings.EditorHideHulls))
+            {
+                var done = new HashSet<Transform>();
+                foreach (var d in ModuleSeamlessDoor.All)
+                {
+                    if (d.part != Part || d.Config == null) continue;
+                    foreach (var name in d.Config.Meshes)
+                    {
+                        var t = Part.FindModelTransform(name);
+                        if (t == null || !done.Add(t)) continue;
+                        var mf = t.GetComponent<MeshFilter>();
+                        var mr = t.GetComponent<MeshRenderer>();
+                        if (mf == null || mr == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+                        string lk = Part.partInfo.name + "/" + model.internalName + "/" + name + "/" + mf.sharedMesh.vertexCount + "/" + outside.Count;
+                        if (!liningCache.TryGetValue(lk, out var lining))
+                        {
+                            var near = Lining.Near(MeshBridge.FromMesh(mf.sharedMesh),
+                                MeshBridge.ToAffine(door.ModelRoot.worldToLocalMatrix * t.localToWorldMatrix), outside);
+                            lining = near == null ? null : MeshBridge.ToMesh(near, mf.sharedMesh.name + " (inside)");
+                            liningCache[lk] = lining;
+                        }
+                        if (lining == null) continue;
+                        items.Add(new Item { T = t, Go = t.gameObject, Mesh = lining, Mats = mr.sharedMaterials, World = true });
+                        lined++;
+                    }
+                }
+            }
             Log.Info($"interior view of {Part.partInfo.name} ('{model.internalName}'): {items.Count} renderers, " +
-                     (trim ? $"{trimmed} clipped and {dropped} hidden at the hull" + (keep ? $", {carved} out of doorways" : "") : "not clipped"));
+                     (trim ? $"{trimmed} clipped and {dropped} hidden at the hull" + (keep ? $", {carved} out of doorways" : "") : "not clipped") + (lined > 0 ? $"; {lined} hull meshes lined" : ""));
         }
 
         Transform HatchOf(Transform t, HashSet<Transform> roots)
@@ -309,7 +360,7 @@ namespace SeamlessIVA
                 else
                 {
                     mesh = it.Mesh;
-                    m = toWorld * it.T.localToWorldMatrix;
+                    m = it.World ? it.T.localToWorldMatrix : toWorld * it.T.localToWorldMatrix;
                 }
                 if (mesh == null) continue;
                 int subs = mesh.subMeshCount;

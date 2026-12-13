@@ -9,6 +9,7 @@ import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import ivatrim
 import mathutils
+import numpy as np
 
 
 def u2b(v):
@@ -196,6 +197,7 @@ def main():
             n += ivatrim.trim_object(ob, None, regs)[0]
     if jobs:
         print(f"interior trimmed: FreeIVA's cuts ({len(jobs)}) took {n} triangles")
+    cut_away = []
     if trim and not os.environ.get("SIVA_NO_TRIM"):
         keep = os.environ.get("SIVA_KEEP", "1") == "1"
         changed = 0
@@ -203,7 +205,9 @@ def main():
             if ob.type != "MESH" or ob.hide_render or not ob.get("siva_iva") or ob.get("siva_hatch"):
                 continue
             ob.data = ob.data.copy()
-            n, left = ivatrim.trim_object(ob, trim["bound"], [trim["doorway"]] if keep else [])
+            cut_away.append(ivatrim.outside_points(ob, trim["bound"]))
+            # the inside hatch's prop (its frame round the way in) is clipped to the hull, never carved
+            n, left = ivatrim.trim_object(ob, trim["bound"], [trim["doorway"]] if keep and not ob.get("siva_hprop") else [])
             changed += n
             if not left:
                 ob.hide_render = True
@@ -253,6 +257,7 @@ def main():
             for poly, mi in zip(mesh.polygons, mats):
                 poly.material_index = min(mi, len(mesh.materials) - 1) if mesh.materials else 0
         ob = bpy.data.objects.new(piece["name"], mesh)
+        ob["siva_piece_iva"] = bool(piece["iva"])
         bpy.context.scene.collection.objects.link(ob)
         if piece["name"].endswith("_frame"):
             m = bpy.data.materials.new("frameTint")
@@ -260,6 +265,24 @@ def main():
             ob.data.materials.clear()
             ob.data.materials.append(m)
 
+    cut_away = np.concatenate(cut_away) if cut_away else np.zeros((0, 3))
+    if len(cut_away) and not os.environ.get("SIVA_NO_LINING"):
+        # as the game draws it: the hull's inside behind the interior, where the interior was clipped at the hull
+        print(f"lining: {len(cut_away)} points cut away")
+        for ob in list(bpy.data.objects):
+            if ob.type != "MESH" or ob.hide_render or not ob.name.endswith("_hull") or ob.get("siva_iva") or ob.get("siva_piece_iva"):
+                continue
+            lin = ob.copy()
+            lin.data = ob.data.copy()
+            lin.name = ob.name + "_lining"
+            bpy.context.scene.collection.objects.link(lin)
+            kept = ivatrim.keep_near(lin, cut_away)
+            print(f"lining {ob.name}: {kept} of {len(ob.data.polygons)} faces")
+            if not kept:
+                bpy.data.objects.remove(lin)
+                continue
+            for poly in lin.data.polygons:
+                poly.flip()
     if not spec.get("solid"):
         simple_textures()
     for m in bpy.data.materials:

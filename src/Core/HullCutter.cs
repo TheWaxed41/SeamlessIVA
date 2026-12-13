@@ -361,34 +361,6 @@ namespace SeamlessIVA.Core
                 var bottom = new V2[ringN];
                 for (int k = 0; k < ringN; k++)
                     bottom[k] = inner == null ? ring[k] : RayHit(inner, innerMid, ring[k] - centre);
-                if (inner != null)
-                {
-                    // the frame runs from the hole's edge to the inner outline: where the inner outline lies out beyond a
-                    // hull that falls away (FreeIVA's hatch wider than the door, on a rounded hull), the frame would come
-                    // out through it. Pull its end in towards the edge until the whole run stays under the hull.
-                    double depthW = -shape.JambDepth * outSign;
-                    for (int k = 0; k < ringN; k++)
-                    {
-                        if (double.IsNaN(ringW[k])) continue;
-                        V2 edge = ring[k], far = bottom[k];
-                        for (int step = 10; step >= 0; step--)
-                        {
-                            V2 b = edge + (far - edge) * (step / 10.0);
-                            double bw = depthW;
-                            bool ok = true;
-                            if (Sample(b.X, b.Y, out double sb, out _, out _)) { if ((bw - (sb - 0.015 * outSign)) * outSign > 0) bw = sb - 0.015 * outSign; }
-                            else if (step > 0) ok = false;
-                            for (int f = 1; ok && f < 4; f++)
-                            {
-                                double t = f / 4.0;
-                                V2 q = edge + (b - edge) * t;
-                                double qw = ringW[k] + (bw - ringW[k]) * t;
-                                if (!Sample(q.X, q.Y, out double sq, out _, out _) || (qw - (sq - 0.002 * outSign)) * outSign > 0) ok = false;
-                            }
-                            if (ok || step == 0) { bottom[k] = b; break; }
-                        }
-                    }
-                }
                 // never above the hull where it starts (on a hull curving away from the door plane, a flat inner
                 // end can lie above the hull at the door's sides, and the frame would stand out of the part)
                 // and below the hull over the inner end too (an inner outline wider than the hole goes in under a
@@ -402,6 +374,42 @@ namespace SeamlessIVA.Core
                 }
                 double Below(int k, double w) => (w - surfAtBottom[k]) * outSign > -0.015 ? surfAtBottom[k] - 0.015 * outSign : w;
                 double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign : Below(k, -shape.JambDepth * outSign);
+                // a frame running out to an inner outline wider than the hole, under a hull that falls away (FreeIVA's
+                // hatch wider than the door, on a rounded hull), would come out through the hull: it bends at a knee
+                // straight in under the hole's edge, deep enough that the run from there to the inner end stays under
+                // the hull. The inner end stays on FreeIVA's hatch.
+                var kneeT = new double[ringN];
+                if (inner != null)
+                {
+                    const int steps = 20;
+                    var need = new int[ringN];
+                    for (int k = 0; k < ringN; k++)
+                    {
+                        if (double.IsNaN(ringW[k])) continue;
+                        double topW = ringW[k] - 0.001 * outSign, botW = BottomW(k);
+                        for (int s = 0; s <= steps; s++)
+                        {
+                            double kw = topW + (botW - topW) * s / steps;
+                            bool ok = true;
+                            for (int f = 1; ok && f < 8; f++)
+                            {
+                                double t = f / 8.0;
+                                V2 q = ring[k] + (bottom[k] - ring[k]) * t;
+                                double qw = kw + (botW - kw) * t;
+                                if (Sample(q.X, q.Y, out double sq, out _, out _) && (qw - (sq - 0.002 * outSign)) * outSign > 0) ok = false;
+                            }
+                            need[k] = s;
+                            if (ok) break;
+                        }
+                    }
+                    // the deepest knee nearby, so the crease runs smoothly round the frame
+                    for (int k = 0; k < ringN; k++)
+                    {
+                        int m = 0;
+                        for (int j = -4; j <= 4; j++) m = Math.Max(m, need[((k + j) % ringN + ringN) % ringN]);
+                        kneeT[k] = (double)m / steps;
+                    }
+                }
                 for (int k = 0; k < ringN; k++)
                 {
                     int k1 = (k + 1) % ringN;
@@ -410,11 +418,36 @@ namespace SeamlessIVA.Core
                     V3 bot0 = shape.ToPart(bottom[k].X, bottom[k].Y, BottomW(k));
                     V3 bot1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, BottomW(k1));
                     V3 n0 = InwardAt(k), n1 = InwardAt(k1);
+                    if (kneeT[k] > 0 || kneeT[k1] > 0)
+                    {
+                        V3 knee0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - 0.001 * outSign + (BottomW(k) - ringW[k] + 0.001 * outSign) * kneeT[k]);
+                        V3 knee1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - 0.001 * outSign + (BottomW(k1) - ringW[k1] + 0.001 * outSign) * kneeT[k1]);
+                        Quad(jamb, plainSubmesh, top0, top1, knee1, knee0, n0, n1, (n0 + n1) * 0.5);
+                        Quad(jamb, plainSubmesh, top0, top1, knee1, knee0, -n0, -n1, -(n0 + n1) * 0.5);
+                        top0 = knee0; top1 = knee1;
+                    }
                     Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, n0, n1, (n0 + n1) * 0.5);
                     // and its back: the interior is cut away behind the frame (out of the doorway), and from the
                     // cabin the frame closes that off
                     Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, -n0, -n1, -(n0 + n1) * 0.5);
                 }
+                // past FreeIVA's hatch frame: its edges sit deeper than the face the frame is fitted to, and from a slant
+                // the frame's end shows a slit before them. The frame goes on straight in behind them (not carved: the
+                // doorway stops at the face).
+                double past = inner != null ? 0.045 : 0;
+                double EndW(int k) => BottomW(k) - past * outSign;
+                if (past > 0)
+                    for (int k = 0; k < ringN; k++)
+                    {
+                        int k1 = (k + 1) % ringN;
+                        V3 b0 = shape.ToPart(bottom[k].X, bottom[k].Y, BottomW(k));
+                        V3 b1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, BottomW(k1));
+                        V3 e0 = shape.ToPart(bottom[k].X, bottom[k].Y, EndW(k));
+                        V3 e1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, EndW(k1));
+                        V3 n0 = InwardAt(k), n1 = InwardAt(k1);
+                        Quad(jamb, plainSubmesh, b0, b1, e1, e0, n0, n1, (n0 + n1) * 0.5);
+                        Quad(jamb, plainSubmesh, b0, b1, e1, e0, -n0, -n1, -(n0 + n1) * 0.5);
+                    }
                 if (shape.Plug) addPlug = () =>
                 {
                     // the skirt: the frame again, 3 mm inside it, facing out (towards the frame), on the door

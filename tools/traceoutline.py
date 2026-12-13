@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Trace a hatch's painted outline from its texture: render the door square-on (tools/pv.sh ... --measure --bare),
 then along rays from the outline's middle find the dark painted line within --band of the config's outline and
-take its middle. Prints a convex `outline = ...` to paste in, and renders a check picture with the new outline.
+take its middle (or, with --edge inner, its inner edge: the door inside the line, the line left on the hull). Prints a convex `outline = ...` to paste in, and renders a check picture with the new outline.
 
     python3 tools/traceoutline.py <part> [door] [--band 0.04] [--rays 96] [--mode line|edge] [--across 1.2]
 """
@@ -160,6 +160,9 @@ def main():
     ap.add_argument("--corner-fit", action="store_true", help="with --fit rect: then fit the corner radius to the corner rays alone")
     ap.add_argument("--radius", type=float, help="with --fit: the corner radius, not fitted")
     ap.add_argument("--fit", choices=["rect", "trapezoid"], help="fit a rounded rectangle/trapezoid to the traced points")
+    ap.add_argument("--edge", default="middle", choices=["middle", "inner"],
+                    help="line mode: where on the painted line the outline goes (inner: the line stays on the hull)")
+    ap.add_argument("--inset", type=float, default=0.0, help="with --edge inner: this much further in (metres)")
     ap.add_argument("--min-grad", type=float, default=0.01)
     ap.add_argument("--check", action="store_true", help="render the door square-on with the traced outline (red)")
     ap.add_argument("--smooth", type=int, default=1, help="neighbour passes of smoothing on the traced radii")
@@ -187,9 +190,17 @@ def main():
         for x in rays:
             if lo <= math.degrees(x["a"]) <= hi:
                 x["t"] = None
+    if a.edge == "inner":
+        for x in rays:
+            if x["t"] is not None:
+                x["t"] = x["t"] - x.get("width", 0) / 2 - a.inset
     found = [x for x in rays if x["t"] is not None]
     print(f"{len(found)} of {len(rays)} rays found the line"
           + (f"; line about {1000 * sum(x['width'] for x in found) / max(1, len(found)):.0f} mm wide" if a.mode == "line" else ""))
+    if found:
+        off = sorted(x["t"] - x["t0"] for x in found)
+        print(f"moved from the config's outline: median {1000 * off[len(off) // 2]:+.1f} mm "
+              f"(from {1000 * off[0]:+.1f} to {1000 * off[-1]:+.1f})")
     # rays that missed keep the old outline; smooth the radii a little
     n = len(rays)
     have = [i for i, x in enumerate(rays) if x["t"] is not None]

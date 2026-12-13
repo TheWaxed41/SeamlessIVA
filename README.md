@@ -152,8 +152,20 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   `SIVA_KEEP=0` to compare). It first makes FreeIVA's load-time cuts (prop `cutout`s into the hatch's target mesh,
   `Cut` nodes' tools into theirs) and hides the tools.
 - **Frames on curved hulls.** A frame's inner end never lies less than 1.5 cm below the hull, where it starts or
-  where it ends. A frame tapering out to a wider inside hatch has its end pulled in towards the hole's edge until
-  the whole run stays under the hull.
+  where it ends. A frame tapering out to a wider inside hatch first runs straight in under the hole's edge to a
+  knee (as deep as needed for the run from it to stay 2 mm under the hull, smoothed over neighbours), then out to
+  the inside hatch. With `jambInner` the frame runs on 4.5 cm straight in past FreeIVA's hatch face, closing slits
+  at its ring (the doorway carve still stops at the face).
+- **Hull lining.** Where the interior is clipped at the hull (an interior bigger than its part: the Mk1 Pod), the
+  hull's inside is drawn behind it (`Lining`): the trim samples points on what it takes away, and the hull meshes'
+  triangles within 15 cm of those are drawn inside out. Only there, so the hull's painted windows never cover what
+  the interior's windows look out at (the cupola).
+- **FreeIVA's hatch props** (the frame round the inside hatch) are clipped to the hull but never carved by the
+  doorway, which they line.
+- **Painted outlines.** Doors with a black border painted round them use its inner edge
+  (`tools/traceoutline.py --edge inner`), so the line stays on the hull.
+- **Editor hulls off** (`editorHideHulls`). In the editor, crewed parts with doors hide their own renderers and show
+  their interiors alone (no lining), to look for gaps.
 - **Always drawn** (`alwaysShowInteriors`). The interior views are made with every door shut too.
 - **Which inside hatch.** A door takes the nearest FreeIVA hatch prop (`ivaHatch = auto`) unless another door on
   the part fits it better (the Mk1 pods' top hatch sits close to the side door).

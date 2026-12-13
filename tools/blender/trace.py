@@ -76,7 +76,9 @@ for k in range(job["rays"]):
         out.append({"a": a, "t0": t0, "t": t if ok else None, "width": width, "grad": float(top)})
         continue
     if job.get("mode", "line") == "line":
-        # the dark line's middle: between where it falls below and rises back above halfway to the surround
+        # the dark line's middle: between where it falls below and rises back above halfway to the surround (the
+        # surround from the brighter part of the window: a wide line can fill half of it)
+        base = float(np.percentile(vals, 85))
         half = (lo + base) / 2
         j0 = i
         while j0 > 0 and sm[j0 - 1] < half:
@@ -86,6 +88,10 @@ for k in range(job["rays"]):
             j1 += 1
         t = float((ts[j0] + ts[j1]) / 2)
         width = float(ts[j1] - ts[j0])
+        if j0 == 0 or j1 == len(sm) - 1:
+            # the line runs off the window: not found whole
+            out.append({"a": a, "t0": t0, "t": None})
+            continue
     else:
         t, width = float(ts[i]), 0.0
     ok = lo < base * job.get("contrast", 0.75)

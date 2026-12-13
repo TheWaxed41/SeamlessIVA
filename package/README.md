@@ -1,4 +1,4 @@
-# SeamlessIVA 0.2.10
+# SeamlessIVA 0.2.11
 
 An add-on for **FreeIVA**: the hatches painted on crewed parts become working doors you can open, see through and
 see into. (Coming next: walking in and out through them without the jump between IVA and EVA.)
@@ -59,6 +59,7 @@ All settings are in `GameData/SeamlessIVA/PluginData/settings.cfg` (written on f
 | `trimInteriors` | True | hide interior pieces that stick out through the hull |
 | `keepInsideHull` | True | keep the cabin inside the part: also clip it out of doorways, doors excepted (also in the toolbar window) |
 | `alwaysShowInteriors` | False | draw the cabin all the time, not only while a door is open (also in the toolbar window) |
+| `editorHideHulls` | False | in the editor, hide crewed parts' outsides and show their interiors alone, to look for gaps (also in the toolbar window) |
 | `cabinLight` | True | a soft light inside parts seen through an open door |
 | `evaDoorKey` | (empty) | key for doors on EVA (a Unity KeyCode name); empty = FreeIVA's hatch key |
 | `evaReach` | 1.6 | metres from a door to use the key |

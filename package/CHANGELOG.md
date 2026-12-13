@@ -1,5 +1,22 @@
 # SeamlessIVA changelog
 
+## 0.2.11
+
+- Doors with a black outline painted round them (Mk1 and Mk2 cockpits, Mk1, Mk2 and Mk3 cabins, the Mk3 cockpit)
+  now open on the outline's inner edge: the black line stays on the hull and everything inside it is the door.
+- Mk2 Lander Can: the side door is cut inside the raised panel it is painted on, so the panel's bevelled edge stays
+  on the hull. That edge made the jagged frame top.
+- Door frames run 4.5 cm past FreeIVA's hatch ring into the cabin, which closes the slits seen beside the Mk2
+  Lander Can's and the cupola's hatches. Frames that taper inward bend straight down under the hole's edge first,
+  so they stay under the hull.
+- Mk1 Pod (and other parts whose interior is bigger than the part): where the interior is clipped at the hull, the
+  hull's inside is drawn behind it, so there are no holes into the world. Only there: it never covers what the
+  interior's windows look out at.
+- FreeIVA's hatch frames inside the cabin are no longer cut away by the doorway (the gap under the Mk1 Pod's top
+  hatch ring).
+- New editor setting (toolbar window, `editorHideHulls`): hide crewed parts' outsides and show their interiors
+  alone, to look for gaps.
+
 ## 0.2.10
 
 - No more square holes with "keep the IVA inside" on, and the Mk1 Lander Can's bars stay. FreeIVA already cuts its

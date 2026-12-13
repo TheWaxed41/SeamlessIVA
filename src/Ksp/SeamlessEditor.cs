@@ -11,17 +11,22 @@ namespace SeamlessIVA
     {
         readonly Dictionary<Part, InteriorView> views = new Dictionary<Part, InteriorView>();
         readonly List<Part> drop = new List<Part>();
+        // crewed parts' outside renderers hidden for "hide the outsides" (to look at their interiors alone)
+        readonly HashSet<Renderer> hidden = new HashSet<Renderer>();
 
         public void LateUpdate()
         {
             try
             {
                 Camera cam = EditorLogic.fetch != null && EditorLogic.fetch.editorCamera != null ? EditorLogic.fetch.editorCamera : Camera.main;
-                if (Settings.EditorInteriors)
+                HideHulls();
+                if (Settings.EditorInteriors || Settings.EditorHideHulls)
                 {
                     foreach (var d in ModuleSeamlessDoor.All)
                     {
-                        if (d.part == null || !(d.IsAjar || Settings.AlwaysShowInteriors) || views.ContainsKey(d.part)) continue;
+                        if (d.part == null || views.ContainsKey(d.part)) continue;
+                        bool bare = Settings.EditorHideHulls && d.part.CrewCapacity > 0;
+                        if (!(bare || (Settings.EditorInteriors && (d.IsAjar || Settings.AlwaysShowInteriors)))) continue;
                         views[d.part] = new InteriorView(d.part, editor: true);
                     }
                 }
@@ -46,8 +51,37 @@ namespace SeamlessIVA
             }
         }
 
+        /// <summary>With the setting on, the outsides of crewed parts with doors are hidden (their interiors drawn alone);
+        /// off again, the renderers hidden here come back.</summary>
+        void HideHulls()
+        {
+            if (!Settings.EditorHideHulls)
+            {
+                if (hidden.Count > 0) Restore();
+                return;
+            }
+            foreach (var d in ModuleSeamlessDoor.All)
+            {
+                if (d.part == null || d.part.CrewCapacity <= 0) continue;
+                foreach (var r in d.part.FindModelComponents<Renderer>())
+                {
+                    if (r == null || !r.enabled) continue;
+                    r.enabled = false;
+                    hidden.Add(r);
+                }
+            }
+        }
+
+        void Restore()
+        {
+            foreach (var r in hidden)
+                if (r != null) r.enabled = true;
+            hidden.Clear();
+        }
+
         public void OnDestroy()
         {
+            Restore();
             foreach (var v in views.Values) v.Dispose();
             views.Clear();
             EditorInteriors.Clear();
@@ -113,6 +147,15 @@ namespace SeamlessIVA
             {
                 Settings.AlwaysShowInteriors = always;
                 Settings.Save();
+            }
+            if (HighLogic.LoadedSceneIsEditor)
+            {
+                bool bare = GUILayout.Toggle(Settings.EditorHideHulls, " Hide crewed parts' outsides (editor: the IVA alone)");
+                if (bare != Settings.EditorHideHulls)
+                {
+                    Settings.EditorHideHulls = bare;
+                    Settings.Save();
+                }
             }
             bool keep = GUILayout.Toggle(Settings.KeepInsideHull, " Keep the IVA inside the part (doors excepted)");
             if (keep != Settings.KeepInsideHull)

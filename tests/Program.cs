@@ -34,6 +34,7 @@ namespace SeamlessIVA.Tests
             IslandCut();
             SideOnFaces();
             LoftedFrame();
+            HullLining();
             TwoDoorsInOneHull();
             LiningCarve();
             BoundFlatFaces();
@@ -350,13 +351,52 @@ namespace SeamlessIVA.Tests
                 if (p.Z > 0.2)
                 {
                     deep++;
-                    Near(p.Z, 0.3, 1e-6, "inner end at the frame's depth");
+                    // the frame's end, and its run on straight in past FreeIVA's hatch face (4.5 cm)
+                    Check(Math.Abs(p.Z - 0.3) < 1e-6 || Math.Abs(p.Z - 0.345) < 1e-6, "inner end at the frame's depth (" + p.Z + ")");
                     if (Math.Abs(Math.Max(Math.Abs(p.X - 0.05), Math.Abs(p.Y)) - 0.1) < 1e-6) onInner++;
                 }
                 else if (Math.Abs(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) - 0.35) < 1e-6) onOuter++;
             }
             Check(deep > 0 && onInner == deep, "inner end on the inner outline (" + onInner + " of " + deep + ")");
             Check(onOuter > 0, "outer end on the hole");
+        }
+
+        static void HullLining()
+        {
+            // a bound: the box |x|,|y| <= 1, z in [-1, 0]; an interior wall 1 m across standing 0.3 m out of it (z > 0)
+            var bound = new ConvexBound(new[] { new V3(-1, -1, -1), new V3(1, -1, -1), new V3(1, 1, -1), new V3(-1, 1, -1),
+                new V3(-1, -1, 0), new V3(1, -1, 0), new V3(1, 1, 0), new V3(-1, 1, 0) }, 400, 0);
+            var wall = new MeshData { Normals = null };
+            wall.Positions.AddRange(new[] { new V3(-0.5, 0, -0.5), new V3(0.5, 0, -0.5), new V3(0.5, 0, 0.3), new V3(-0.5, 0, 0.3) });
+            wall.Submeshes.Add(new List<int> { 0, 1, 2, 0, 2, 3 });
+            var pts = new List<V3>();
+            Lining.AddOutside(bound, wall, Affine.Identity, pts);
+            Check(pts.Count > 0, "points where the interior stands out of the hull");
+            bool allOut = true;
+            foreach (var p in pts) if (p.Z <= 0) allOut = false;
+            Check(allOut, "only outside points");
+            var inside = new List<V3>();
+            wall.Positions[2] = new V3(0.5, 0, -0.1); wall.Positions[3] = new V3(-0.5, 0, -0.1);
+            Lining.AddOutside(bound, wall, Affine.Identity, inside);
+            Check(inside.Count == 0, "nothing for an interior inside the hull");
+            // the hull's top (z = 0, 2 x 2 m, 20 x 20 cells): lined near the wall only, inside out
+            var hull = Grid(2, 20);
+            var lin = Lining.Near(hull, Affine.Identity, pts, 0.15);
+            Check(lin != null, "hull lined near the wall");
+            if (lin == null) return;
+            double far = 0;
+            foreach (var t in lin.Submeshes)
+                for (int i = 0; i < t.Count; i++)
+                {
+                    var p = lin.Positions[t[i]];
+                    far = Math.Max(far, Math.Max(Math.Abs(p.Y) - 0.1, Math.Abs(p.X) - 0.5));
+                }
+            // (a kept triangle reaches at most one 0.1 m cell farther)
+            Check(far <= 0.25 + 1e-9, "lining only near the wall (" + far + ")");
+            Check(lin.TriangleCount < hull.TriangleCount / 4, "lining a small part of the hull");
+            // inside out: the grid faces -z, its lining +z
+            Check(FacingArea(lin, new V3(0, 0, -1), int.MaxValue) < 1e-12, "lining faces inward");
+            Check(Lining.Near(hull, Affine.Identity, new List<V3>(), 0.15) == null, "no lining without cut-away points");
         }
 
         // ---------------------------------------------------------------- helpers

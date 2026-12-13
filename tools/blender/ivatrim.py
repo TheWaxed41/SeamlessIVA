@@ -1,6 +1,7 @@
 """The interior's trim as the game makes it (src/Ksp/InteriorView.cs), on Blender objects: clipped to the hull's
 bound, and the doorway (and the inside hatch's opening) taken out. Planes come from tools/preview (src/Core), in
 Unity part coordinates: n . p <= d is inside."""
+import math
 import bpy
 import numpy as np
 
@@ -260,3 +261,76 @@ def hull_region(points_blender):
         planes.append([n.x, n.z, n.y, d])
     bm.free()
     return {"column": planes, "cells": [{"sides": [], "floor": None}]}
+
+
+def _part_coords(ob):
+    me = ob.data
+    nv = len(me.vertices)
+    co = np.empty(nv * 3)
+    me.vertices.foreach_get("co", co)
+    Mn = np.array(ob.matrix_world)
+    return (co.reshape(nv, 3) @ Mn[:3, :3].T + Mn[:3, 3])[:, [0, 2, 1]]
+
+
+def outside_points(ob, bound, step=0.04, cap=20000):
+    """Points (Unity part coordinates) on the parts of the object outside the bound: what the hull clip takes
+    away (as Core.Lining.AddOutside)."""
+    B = np.array(bound)
+    me = ob.data
+    me.calc_loop_triangles()
+    if not len(me.vertices) or not len(me.loop_triangles):
+        return np.zeros((0, 3))
+    P = _part_coords(ob)
+    out = (P @ B[:, :3].T - B[:, 3] > 0).any(axis=1)
+    if not out.any():
+        return np.zeros((0, 3))
+    res = []
+    total = 0
+    for lt in me.loop_triangles:
+        a, b, c = lt.vertices
+        if not (out[a] or out[b] or out[c]):
+            continue
+        pa, pb, pc = P[a], P[b], P[c]
+        edge = max(np.linalg.norm(pb - pa), np.linalg.norm(pc - pb), np.linalg.norm(pa - pc))
+        n = int(min(30, max(1, math.ceil(edge / step))))
+        g = np.array([(x, y) for x in range(n + 1) for y in range(n + 1 - x)], dtype=float) / n
+        pts = pa + np.outer(g[:, 0], pb - pa) + np.outer(g[:, 1], pc - pa)
+        pts = pts[(pts @ B[:, :3].T - B[:, 3] > 0).any(axis=1)]
+        res.append(pts)
+        total += len(pts)
+        if total >= cap:
+            break
+    return np.concatenate(res)[:cap] if res else np.zeros((0, 3))
+
+
+def keep_near(ob, points, reach=0.15):
+    """Deletes the object's faces farther than reach from every point (as Core.Lining.Near, by sampling each
+    face). Returns how many faces are left."""
+    import bmesh
+    P = _part_coords(ob)
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    try:
+        from scipy.spatial import cKDTree
+        tree = cKDTree(points)
+        near = lambda q: tree.query(q, distance_upper_bound=reach)[0] <= reach
+    except ImportError:
+        near = lambda q: (np.linalg.norm(points[None, :, :] - q[:, None, :], axis=2) <= reach).any(axis=1)
+    gone = []
+    for f in bm.faces:
+        V = P[[v.index for v in f.verts]]
+        c = V.mean(axis=0)
+        edge = max(np.linalg.norm(V[i] - V[i - 1]) for i in range(len(V)))
+        k = int(min(12, max(1, math.ceil(edge / (reach * 0.5)))))
+        # samples over the face (a fan from its middle)
+        qs = [c] + [c + (v - c) * (j / k) for v in V for j in range(1, k + 1)]
+        qs += [V[i - 1] + (V[i] - V[i - 1]) * (j / k) for i in range(len(V)) for j in range(1, k)]
+        if not near(np.array(qs)).any():
+            gone.append(f)
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bm.to_mesh(me)
+    left = len(bm.faces)
+    bm.free()
+    return left
