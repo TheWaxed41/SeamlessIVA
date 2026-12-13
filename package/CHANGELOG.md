@@ -1,5 +1,12 @@
 # SeamlessIVA changelog
 
+## 0.2.13
+
+- Mk3 Cockpit: the side doors are the shape and size of FreeIVA's hatch inside them (0.88 x 0.71 m, rounded; they
+  were teardrops 23 cm off it). The hull's texture is repainted to match when the game loads: the teardrop hatch
+  and the two vent slots it overlapped are painted out, and a black line round the door and a window like the
+  inside hatch's are painted on. Nothing of the stock texture is shipped.
+
 ## 0.2.12
 
 - Mk1 Inline Cockpit: the canopy's hinge is at its front tip, where the canopy meets the nose (it sat 4 cm back,

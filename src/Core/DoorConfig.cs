@@ -45,6 +45,8 @@ namespace SeamlessIVA.Core
         /// <summary>Draw the inside hatch's door without what of it stands through the shut outside door (off where
         /// the outside door is only a ring round the hatch, which fills its middle).</summary>
         public bool IvaHatchTrim = true;
+        /// <summary>How the door repaints the hull's texture round it (paint* keys); nothing by default.</summary>
+        public PaintSpec Paint = new PaintSpec();
 
         public static DoorConfig Read(Func<string, string> get)
         {
@@ -114,6 +116,8 @@ namespace SeamlessIVA.Core
             sh.PlugDepth = Num(get, "plugDepth", double.NaN);
             if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
             if ((s = get("plainAt")) != null) sh.PlainAt = DoorShape.ParseV2(s);
+
+            c.Paint = PaintSpec.Read(get);
 
             var iv = c.IvaShape;
             iv.Center = sh.Center;

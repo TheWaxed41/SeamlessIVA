@@ -116,6 +116,27 @@ def hide_glass():
             ob["siva_glass"] = True
 
 
+def painted_textures(painted):
+    """The hull's textures as the cutter repainted them round the door (raw, rows in Unity's order: what
+    simple_textures turns the DDS images into)."""
+    import struct
+    import numpy as np
+    for img in bpy.data.images:
+        stem = os.path.splitext(os.path.basename(img.filepath or img.name))[0]
+        raw = painted.get(stem)
+        if not raw or not os.path.exists(raw):
+            continue
+        with open(raw, "rb") as f:
+            w, h = struct.unpack("<ii", f.read(8))
+            px = np.frombuffer(f.read(), dtype="<f4")
+        if (w, h) != tuple(img.size):
+            print(f"painted {stem}: size {w}x{h} is not the image's {tuple(img.size)}")
+            continue
+        img.pixels.foreach_set(px)
+        img.pack()
+        print(f"painted {stem}")
+
+
 def simple_textures():
     """Give each material a plain node tree (its main texture straight in) that Workbench shows, and turn KSP's
     upside-down DDS images the right way up."""
@@ -308,6 +329,7 @@ def main():
                 poly.flip()
     if not spec.get("solid"):
         simple_textures()
+        painted_textures(spec.get("painted") or {})
     for m in bpy.data.materials:
         m.use_backface_culling = True
   # as in KSP: single-sided surfaces

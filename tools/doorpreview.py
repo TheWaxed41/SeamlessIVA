@@ -240,6 +240,27 @@ def find_hatch(assets, internal, door, frame, hinge, angle, others=()):
     return out, swing
 
 
+def hull_textures(model_path, names):
+    """The main and emissive textures of the hull meshes' materials: (name, file, emissive) each."""
+    m = M.load(model_path)
+    found, out = set(), []
+    for obj, path, xf in M.walk(m.obj):
+        if obj.transform.name not in names or not getattr(obj, "renderer", None):
+            continue
+        for mi in obj.renderer.materials:
+            mat = m.materials[mi]
+            for prop, emissive in (("_MainTex", False), ("_Emissive", True)):
+                tp = mat.textureProperties.get(prop)
+                if tp is None:
+                    continue
+                stem = Path(m.textures[tp.index].name).stem
+                hits = [p for p in Path(model_path).parent.iterdir() if p.stem == stem and p.suffix.lower() in (".dds", ".png", ".tga")]
+                if hits and stem not in found:
+                    found.add(stem)
+                    out.append((stem, hits[0], emissive))
+    return out
+
+
 def vec(s):
     return [float(x) for x in s.replace(" ", "").split(",")]
 
@@ -297,6 +318,17 @@ def main():
     out_dir = ROOT / "build" / "preview"
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = Path(a.cfg).stem + "_" + door.get("doorName", "door")
+    painted = {}
+    if any(k.startswith("paint") for k in door) and not a.solid:
+        # the hull's textures, for the cutter to repaint round the door as the game does
+        job["paint"] = []
+        for name, path, emissive in hull_textures(a.model, meshes):
+            raw_in, raw_out = out_dir / (stem + "_" + name + ".raw"), out_dir / (stem + "_" + name + "_painted.raw")
+            subprocess.run(["blender", "-b", "-P", str(ROOT / "tools" / "blender" / "texraw.py"), "--", "toraw", str(path), str(raw_in)],
+                           capture_output=True)
+            job["paint"].append({"in": str(raw_in), "out": str(raw_out), "emissive": emissive})
+            if not emissive:
+                painted[name] = str(raw_out)
     job_path, result_path = out_dir / (stem + "_job.json"), out_dir / (stem + "_result.json")
     job_path.write_text(json.dumps(job))
     dotnet = str(Path.home() / ".dotnet" / "dotnet")
@@ -355,7 +387,7 @@ def main():
               "cutTargets": cut_targets(a.assets, a.internal),
               "eye": eye, "at": at, "up": up, "fov": a.fov, "out": str(png.resolve()),
               "hideIvaProps": a.hide_iva_props, "solid": a.solid, "noHull": a.no_hull,
-              "props": props, "swing": swing, "res": a.res}
+              "props": props, "swing": swing, "res": a.res, "painted": painted}
     for k, mv in enumerate(more if a.eye else []):
         mv["out"] = str(png.resolve().with_name(png.stem + f"_{k}.png"))
     render["more"] = more if a.eye else []
@@ -384,7 +416,7 @@ def main():
         print(r.stdout[-3000:], r.stderr[-3000:])
         sys.exit("render failed")
     for line in r.stdout.splitlines():
-        if line.startswith(("SWING", "prop not imported", "interior trimmed", "Traceback", "Error", "NEAR", "lining", "PROBE")) or "Error:" in line:
+        if line.startswith(("SWING", "prop not imported", "interior trimmed", "Traceback", "Error", "NEAR", "lining", "PROBE", "painted")) or "Error:" in line:
             print(line[:400])
     print("render:", png)
 

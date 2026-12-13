@@ -185,6 +185,15 @@ namespace SeamlessIVA
         {
             var model = part.transform.Find("model");
             bool any = false;
+            try
+            {
+                // before the cut: the door's leaf and frame take the hull's materials
+                HullTextures.Apply(part, model);
+            }
+            catch (Exception e)
+            {
+                WarnOnce(part.partInfo.name + ":paint", $"{part.partInfo.name}: repainting the hull failed: {e}");
+            }
             for (int i = 0; i < Config.Meshes.Count; i++)
             {
                 string name = Config.Meshes[i];
@@ -276,7 +285,7 @@ namespace SeamlessIVA
             return any;
         }
 
-        static Transform RootOf(Transform t, Transform model)
+        internal static Transform RootOf(Transform t, Transform model)
         {
             var r = t;
             while (r.parent != null && r.parent != model && r.parent.GetComponent<Part>() == null) r = r.parent;

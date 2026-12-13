@@ -39,6 +39,29 @@ static class Program
             {
                 var mesh = ReadMesh(m);
                 var toPart = ReadAffine(m.GetProperty("meshToPart"));
+                if (!iva && hingeA == null && cfg.Paint.Any && job.TryGetProperty("paint", out var paint))
+                {
+                    // repaint the hull's textures round the door, as the game does (HullTextures)
+                    cfg.Paint.Bounds(cfg.Shape.Outline, out double minU, out double maxU, out double minV, out double maxV);
+                    foreach (var tex in paint.EnumerateArray())
+                    {
+                        var img = ReadRaw(tex.GetProperty("in").GetString());
+                        var map = PixelMap.Build(mesh, toPart, cfg.Shape, img.Width, img.Height, -1, minU, maxU, minV, maxV);
+                        if (Environment.GetEnvironmentVariable("SIVA_PAINT_DEBUG") != null)
+                            foreach (var kv in map.At)
+                            {
+                                bool clear = false;
+                                foreach (var poly in cfg.Paint.Clear) clear |= HullPaint.Inside(poly, kv.Value);
+                                img.Px[kv.Key * 4] = clear ? 1f : 0f;
+                                img.Px[kv.Key * 4 + 1] = clear ? 0f : 1f;
+                            }
+                        else
+                        HullPaint.Paint(img, tex.GetProperty("emissive").GetBoolean(),
+                                        new List<HullPaint.Job> { new HullPaint.Job { Map = map, Outline = cfg.Shape.Outline, Spec = cfg.Paint } });
+                        WriteRaw(tex.GetProperty("out").GetString(), img);
+                        Console.WriteLine($"painted {Path.GetFileName(tex.GetProperty("in").GetString())}: {map.At.Count} pixels mapped, {map.MetresPerPixel * 1000:0.0} mm a pixel");
+                    }
+                }
                 var r = HullCutter.Cut(mesh, toPart, iva ? cfg.IvaShape : cfg.Shape, iva ? CutFacing.Inward : CutFacing.Outward,
                                        iva ? hingeA : null, iva ? hingeB : null, iva ? skin : null);
                 string name = m.GetProperty("name").GetString();
@@ -106,6 +129,23 @@ static class Program
             d.Submeshes.Add(list);
         }
         return d;
+    }
+
+    /// <summary>Raw RGBA floats: width, height (int32), then 4 float32 a pixel, row 0 at the bottom.</summary>
+    static RgbaImage ReadRaw(string path)
+    {
+        using var r = new BinaryReader(File.OpenRead(path));
+        var img = new RgbaImage(r.ReadInt32(), r.ReadInt32());
+        for (int i = 0; i < img.Px.Length; i++) img.Px[i] = r.ReadSingle();
+        return img;
+    }
+
+    static void WriteRaw(string path, RgbaImage img)
+    {
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write(img.Width);
+        w.Write(img.Height);
+        foreach (var f in img.Px) w.Write(f);
     }
 
     static V3 V(JsonElement v) => new V3(v[0].GetDouble(), v[1].GetDouble(), v[2].GetDouble());

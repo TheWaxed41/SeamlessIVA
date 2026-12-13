@@ -171,6 +171,16 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   doorway, which they line.
 - **Painted outlines.** Doors with a black border painted round them use its inner edge
   (`tools/traceoutline.py --edge inner`), so the line stays on the hull.
+- **Repainted hulls** (`paint*` keys; `Core/HullPaint.cs`, `Ksp/HullTextures.cs`). Where the painted hatch is a
+  different shape from the interior's (Mk3 Cockpit), the door takes the interior hatch's shape and the hull texture
+  is repainted to match at load: the texture is read back from the GPU (KSP's are not readable), each pixel is
+  mapped to door coordinates through the hull triangles in the door's plane, `paintClear` polygons are filled
+  smoothly from round them (Laplace), and `paintLine` (a line that wide outside the outline) and `paintWindow =
+  u, v, width, height` are drawn, the window's glass glowing in `_Emissive`. Copies of the hull's materials take the
+  textures, once per part type, before the cut (the leaf and frame use the hull's materials). No stock texture is
+  shipped. The preview does the same (`tools/blender/texraw.py` moves textures to and from raw floats);
+  `SIVA_PAINT_DEBUG=1` shows the mapped pixels (green) and the cleared ones (red). `tools/texmap.py` maps door
+  points to texture pixels.
 - **Editor hulls off** (`editorHideHulls`). In the editor, crewed parts with doors hide their own renderers and show
   their interiors alone (no lining), to look for gaps.
 - **Always drawn** (`alwaysShowInteriors`). The interior views are made with every door shut too.

@@ -40,8 +40,59 @@ namespace SeamlessIVA.Tests
             BoundFlatFaces();
             ShellNearHullOnly();
             BoundTests();
+            HullPaintTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
+        }
+
+        static void HullPaintTests()
+        {
+            // a 1 m panel facing -z with uv == (x, y), a door in its middle (u = x - 0.5, v = y - 0.5)
+            var m = new MeshData { Uv = new List<V2>() };
+            foreach (var p in new[] { new V3(0, 0, 0), new V3(1, 0, 0), new V3(1, 1, 0), new V3(0, 1, 0) })
+            {
+                m.Positions.Add(p);
+                m.Uv.Add(new V2(p.X, p.Y));
+            }
+            m.Submeshes.Add(new List<int> { 0, 2, 1, 0, 3, 2 });
+            var shape = new DoorShape { Center = new V3(0.5, 0.5, 0), Normal = new V3(0, 0, -1), Up = new V3(0, 1, 0) };
+            Check(V3.Dot(V3.Cross(m.Positions[2] - m.Positions[0], m.Positions[1] - m.Positions[0]), shape.N) > 0, "test panel faces out");
+            shape.Outline = DoorShape.ParseOutline("-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2");
+            var spec = PaintSpec.Read(k => k switch
+            {
+                "paintClear" => "-0.45,0.25; -0.25,0.25; -0.25,0.45; -0.45,0.45",
+                "paintLine" => "0.04",
+                "paintWindow" => "0, 0, 0.2, 0.1",
+                _ => null,
+            });
+            Check(spec.Any && spec.Clear.Count == 1 && spec.Window, "paint keys read");
+            const int n = 200;   // 5 mm pixels
+            var img = new RgbaImage(n, n);
+            for (int i = 0; i < img.Px.Length; i++) img.Px[i] = 0.6f;
+            // a dark blob to paint out, centred on (u, v) = (-0.35, 0.35)
+            int Px(double u, double v) => (int)((v + 0.5) * n) * n + (int)((u + 0.5) * n);
+            for (int y = 160; y < 180; y++)
+                for (int x = 20; x < 40; x++)
+                    img.Px[(y * n + x) * 4] = img.Px[(y * n + x) * 4 + 1] = 0.1f;
+            spec.Bounds(shape.Outline, out double minU, out double maxU, out double minV, out double maxV);
+            var map = PixelMap.Build(m, Affine.Identity, shape, n, n, -1, -0.5, 0.5, -0.5, 0.5);
+            Near(map.MetresPerPixel, 0.005, 1e-9, "pixel size on the hull");
+            Check(map.At.Count == n * n, "every pixel of the panel mapped (" + map.At.Count + ")");
+            Near(map.At[Px(0.1, -0.3)].X, 0.1, 0.006, "pixel maps to its u");
+            Near(map.At[Px(0.1, -0.3)].Y, -0.3, 0.006, "pixel maps to its v");
+            HullPaint.Paint(img, false, new List<HullPaint.Job> { new HullPaint.Job { Map = map, Outline = shape.Outline, Spec = spec } });
+            Near(img.Px[Px(-0.35, 0.35) * 4], 0.6, 0.01, "blob painted out");
+            Near(img.Px[Px(0.22, 0) * 4], spec.LineColor.X, 0.01, "line just outside the outline");
+            Near(img.Px[Px(0.18, 0) * 4], 0.6, 0.01, "inside the outline untouched");
+            Near(img.Px[Px(0.3, 0) * 4], 0.6, 0.01, "past the line untouched");
+            Near(img.Px[Px(0, 0) * 4 + 2], spec.GlassColor.Z, 0.01, "glass in the window's middle");
+            Near(img.Px[Px(0.09, 0) * 4], spec.LineColor.X, 0.02, "window frame");
+            var glow = new RgbaImage(n, n);
+            HullPaint.Paint(glow, true, new List<HullPaint.Job> { new HullPaint.Job { Map = map, Outline = shape.Outline, Spec = spec } });
+            Near(glow.Px[Px(0, 0) * 4], spec.Glow, 0.01, "glass glows");
+            Near(glow.Px[Px(0.22, 0) * 4], 0, 1e-6, "line dark in the glow");
+            Near(HullPaint.RoundedBox(new V2(0.3, 0), new V2(0.2, 0.1), 0.03), 0.1, 1e-9, "rounded box distance");
+            Near(HullPaint.SignedDistance(shape.Outline, new V2(0, 0)), -0.2, 1e-9, "signed distance inside");
         }
 
         static MeshData Merge(MeshData a, MeshData b)
