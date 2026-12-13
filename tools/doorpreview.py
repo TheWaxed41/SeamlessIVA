@@ -114,7 +114,21 @@ def apply_m(m, p):
     return [sum(m[i][k] * p[k] for k in range(3)) + m[i][3] for i in range(3)]
 
 
-def find_hatch(assets, internal, door, frame, hinge, angle):
+def other_doors(cfg_path, door):
+    """The part's other doors that pick their inside hatch themselves: (frame, outline middle, configured hatch)."""
+    from hatchfit import frame_of
+    out = []
+    for m in kspcfg.load(cfg_path).find_all(lambda n: n.name == "MODULE" and n.get("name") == "ModuleSeamlessDoor"):
+        if m.get("doorName") == door.get("doorName") or not m.get("outline"):
+            continue
+        d = {k: m.get(k) for k in ("center", "normal", "up") if m.get(k)}
+        pts = [tuple(float(x) for x in q.split(",")) for q in m.get("outline").split(";") if q.strip()]
+        mid = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+        out.append((frame_of(d), mid, m.get("ivaHatch") or "auto"))
+    return out
+
+
+def find_hatch(assets, internal, door, frame, hinge, angle, others=()):
     """The interior's props (model, placement in part space) and the inside hatch's swing, as the game picks them."""
     _, extra, plist = ivaprops.props(assets, internal)
     models = ivaprops.prop_models(assets)
@@ -148,6 +162,23 @@ def find_hatch(assets, internal, door, frame, hinge, angle):
         if want == "auto" and (lateral > 0.8 or w > 0.1 or w < -2.0):
             continue
         score = lateral + abs(w) * 0.25
+        # a hatch another door here fits better is that door's (as ModuleSeamlessDoor.LinkHatch)
+        theirs = False
+        for fr, mid, hw in others if want == "auto" else ():
+            if hw == pr.name:
+                theirs = True
+                break
+            if hw != "auto":
+                continue
+            oc, oR, oU, oN = fr
+            q = apply_m(place, (0, 0, 0))
+            ou, ov, ow = (sum((q[i] - oc[i]) * ax[i] for i in range(3)) for ax in (oR, oU, oN))
+            ol = math.hypot(ou - mid[0], ov - mid[1])
+            if not (ol > 0.8 or ow > 0.1 or ow < -2.0) and ol + abs(ow) * 0.25 < score:
+                theirs = True
+                break
+        if theirs:
+            continue
         if best is None or score < best[0]:
             best = (score, idx, found)
     swing = None
@@ -255,7 +286,8 @@ def main():
     door["_outline"] = result["outline"]
     props, swing = [], None
     if a.assets and a.internal and not a.no_props and result.get("hinge"):
-        props, swing = find_hatch(a.assets, a.internal, door, result["frame"], result["hinge"], 0 if a.measure else a.angle)
+        props, swing = find_hatch(a.assets, a.internal, door, result["frame"], result["hinge"], 0 if a.measure else a.angle,
+                                  other_doors(a.cfg, door))
         if swing:
             print(f"inside hatch: {swing['name']} ({swing['door']}), {door.get('ivaHatchHinge', 'outer')} hinge")
         else:

@@ -80,6 +80,7 @@ along the door's right, `v` along its up.
    `jambInner`/`jambDepth` for a frame from the door to that prop's face. The prop's door swings with the door:
    `ivaHatchHinge = outer` (default: as one thick door) or `left|right|top|bottom` with `ivaHatchAngle = -95`
    (inwards on its own edge, for hatches deep in the part); `ivaHatch = <prop>|auto|none`.
+   With `plug = true` the door carries the frame as a cone down to that hatch (a big door over a small hatch).
 9. End hatches: `python3 tools/enddoor.py <part> <node> [--radius R] [--airlock A] --out <cfg>` drafts a door where
    the node's axis meets the hull, with `attachNode = <node>`: the door is shut and its buttons hidden while
    something is attached there. `title` names a door in the part menu ("Open <title>").
@@ -136,6 +137,12 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   the frame's inner outline, as a prism down to the frame's inner end, in a 4x4 grid of columns whose floors
   follow the hull's curve), and the box the inside hatch's door fills at rest (3 cm deeper). The hatch doors are
   never clipped, and a hatch prop's frame is not carved out of its own opening.
+- **Which inside hatch.** A door takes the nearest FreeIVA hatch prop (`ivaHatch = auto`) unless another door on
+  the part fits it better (the Mk1 pods' top hatch sits close to the side door).
+- **Plugs** (`plug = true`). The door carries a copy of the frame, 3 mm inside it, facing out: a cone from the hull
+  down to the inside hatch that swings out with both doors.
+- **Editor tool meshes.** FreeIVA's props never start in the editor, so its tool meshes (`cutout`, `tube`, colliders,
+  masks) are skipped by name. The opening carved behind an inside hatch is FreeIVA's `cutout` volume.
 - **FreeIVA.** Harmony postfix on `FreeIvaHatch.GetInteraction` and prefix on `SetDesiredOpen`: an EVA hatch whose
   part has a door (matched by airlock name, else the nearest within 0.5 m) opens the door while it's shut.
 

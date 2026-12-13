@@ -342,6 +342,7 @@ namespace SeamlessIVA.Core
 
             // ---- frame lining the hole ----
             MeshData jamb = null;
+            Action addPlug = null; // after the door's back face is made from its front
             if (shape.JambDepth > 0)
             {
                 jamb = mesh.EmptyLike();
@@ -371,6 +372,21 @@ namespace SeamlessIVA.Core
                     V3 n0 = InwardAt(k), n1 = InwardAt(k1);
                     Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, n0, n1, (n0 + n1) * 0.5);
                 }
+                if (shape.Plug) addPlug = () =>
+                {
+                    // the skirt: the frame again, 3 mm inside it, facing out (towards the frame), on the door
+                    const double inset = 0.003;
+                    for (int k = 0; k < ringN; k++)
+                    {
+                        int k1 = (k + 1) % ringN;
+                        V3 n0 = InwardAt(k), n1 = InwardAt(k1);
+                        V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - 0.001 * outSign) + n0 * inset;
+                        V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - 0.001 * outSign) + n1 * inset;
+                        V3 bot0 = shape.ToPart(bottom[k].X, bottom[k].Y, BottomW(k)) + n0 * inset;
+                        V3 bot1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, BottomW(k1)) + n1 * inset;
+                        Quad(leaf, plainSubmesh, top0, top1, bot1, bot0, -n0, -n1, -(n0 + n1) * 0.5);
+                    }
+                };
             }
 
             // ---- door thickness: back face and edge ----
@@ -408,6 +424,8 @@ namespace SeamlessIVA.Core
                     Quad(leaf, plainSubmesh, f0, f1, f1 + back, f0 + back, n0, n1, (n0 + n1) * 0.5);
                 }
             }
+
+            addPlug?.Invoke();
 
             // ---- hinge ----
             // A straight line through the door's real edge on the hinge side: the cut edge's points (on the surface)

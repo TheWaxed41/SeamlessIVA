@@ -41,6 +41,9 @@ namespace SeamlessIVA.Core
         /// <summary>The frame's inner end, if not the outline itself: another convex outline (u, v), JambDepth below
         /// the door plane (the opening of an inside hatch that is not quite where the outside one is).</summary>
         public List<V2> JambInner;
+        /// <summary>The door carries a copy of the frame (just inside it) as a skirt: a plug that reaches down to the
+        /// inside hatch and swings out whole (the Cupola's floor hatch).</summary>
+        public bool Plug;
         /// <summary>Longest frame segment, so the frame follows a curved hull.</summary>
         public double Segment = 0.03;
         /// <summary>Texture coordinate used for the made-up faces (frame, back, edge); null = sampled from the

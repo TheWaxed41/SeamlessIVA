@@ -240,7 +240,9 @@ namespace SeamlessIVA
 
         static bool EditorTool(string name) =>
             name == "cutout" || name.StartsWith("cutout", StringComparison.OrdinalIgnoreCase) || name == "shellCollider"
-            || name == "windowMask" || name.IndexOf("Blocked", StringComparison.Ordinal) >= 0;
+            || name == "windowMask" || name.IndexOf("Blocked", StringComparison.Ordinal) >= 0
+            // FreeIVA's hatch tunnels: shown only in IVA when connected (their props never start in the editor)
+            || name == "tube";
 
         static bool IsMask(Renderer r)
         {

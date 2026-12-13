@@ -1,5 +1,20 @@
 # SeamlessIVA changelog
 
+## 0.2.6
+
+- Mk1 and Mk1-3 pods: opening the side hatch no longer swings the top hatch's inside door. Each inside hatch now
+  goes to the door it fits best.
+- Mk1-3 top hatch: the door is the size of FreeIVA's hatch behind it (the painted ring is wider), with no gap
+  around it.
+- PPD-12 Cupola floor hatch: the door carries a cone down to the hatch inside and swings out with it as one piece
+  (`plug`).
+- Mk2 Lander Can top hatch: the outer shell's top, which ran under the door, is cut too.
+- Mk1 Inline Cockpit canopy: hinged at the front (at the rear it swung into the hull), and its edge follows the
+  canopy's frame smoothly (it left slivers of frame behind).
+- Editor: FreeIVA's hatch tunnels no longer show through the hull (they're only meant for IVA).
+- Keeping the interior inside: behind an inside hatch, only what FreeIVA itself hides there is cut away (it took
+  a strip off the Mk1 Lander Can's wall below its hatch).
+
 ## 0.2.5
 
 - Every door on a part now has its part-menu buttons. Only one did, because the first door's cut hid the others

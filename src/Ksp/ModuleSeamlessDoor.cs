@@ -47,7 +47,7 @@ namespace SeamlessIVA
         float hatchScale = 1;          // its angle per degree of the outside door's
         bool hatchMoved;
         // where the inside hatch's door stands at rest (door coordinates): the opening it fills
-        double hMinU, hMaxU, hMinV, hMaxV, hMinW, hMaxW;
+        double hMinU, hMaxU, hMinV, hMaxV, hMinW, hMaxW, hDeeper;
         bool haveHatchBox;
         // an attach node over this door (an end hatch): something attached there keeps it shut
         bool blocked;
@@ -451,6 +451,28 @@ namespace SeamlessIVA
         // ------------------------------------------------------------------ the inside hatch
 
         /// <summary>Finds the interior prop whose door swings with this one, and where it turns.</summary>
+        // door (ModelRoot) space -> part space -> the interior's space
+        Matrix4x4 DoorToModel()
+        {
+            Matrix4x4 doorToPart = part.transform.worldToLocalMatrix * ModelRoot.localToWorldMatrix;
+            Matrix4x4 partToModel = Matrix4x4.Rotate(Quaternion.Inverse(MeshBridge.InternalToPart));
+            return partToModel * doorToPart;
+        }
+
+        /// <summary>How well an interior's hatch prop fits this door (lower is better), NaN if not at all.</summary>
+        internal double HatchScore(InternalProp prop, InternalModel model)
+        {
+            if (Config.IvaHatch == "none") return double.NaN;
+            if (Config.IvaHatch != "auto" && prop.propName != Config.IvaHatch) return double.NaN;
+            var shape = Config.Shape;
+            var mid = shape.OutlineCentroid;
+            Vector3 p = DoorToModel().inverse.MultiplyPoint3x4(model.transform.InverseTransformPoint(prop.transform.position));
+            shape.ToDoor(MeshBridge.V(p), out double u, out double v, out double w);
+            double lateral = Math.Sqrt((u - mid.X) * (u - mid.X) + (v - mid.Y) * (v - mid.Y));
+            if (Config.IvaHatch == "auto" && (lateral > 0.8 || w > 0.1 || w < -2.0)) return double.NaN;
+            return lateral + Math.Abs(w) * 0.25;
+        }
+
         void LinkHatch(InternalModel model)
         {
             hatchFor = model;
@@ -459,26 +481,31 @@ namespace SeamlessIVA
             haveHatchBox = false;
             hatchMoved = false;
             if (model == null || !haveHinge || Config.IvaHatch == "none") return;
-            // door (ModelRoot) space -> part space -> the interior's space
-            Matrix4x4 doorToPart = part.transform.worldToLocalMatrix * ModelRoot.localToWorldMatrix;
-            Matrix4x4 partToModel = Matrix4x4.Rotate(Quaternion.Inverse(MeshBridge.InternalToPart));
-            Matrix4x4 doorToModel = partToModel * doorToPart;
+            Matrix4x4 doorToModel = DoorToModel();
             Matrix4x4 modelToDoor = doorToModel.inverse;
             var shape = Config.Shape;
-            var mid = shape.OutlineCentroid;
             Transform best = null;
-            float bestScore = float.MaxValue;
+            double bestScore = double.MaxValue;
             foreach (var prop in model.GetComponentsInChildren<InternalProp>(true))
             {
-                if (Config.IvaHatch != "auto" && prop.propName != Config.IvaHatch) continue;
                 var door = FreeIvaLink.DoorOf(prop, Config.IvaHatchDoor);
                 if (door == null) continue;
-                Vector3 p = modelToDoor.MultiplyPoint3x4(model.transform.InverseTransformPoint(prop.transform.position));
-                shape.ToDoor(MeshBridge.V(p), out double u, out double v, out double w);
-                double lateral = Math.Sqrt((u - mid.X) * (u - mid.X) + (v - mid.Y) * (v - mid.Y));
-                if (Config.IvaHatch == "auto" && (lateral > 0.8 || w > 0.1 || w < -2.0)) continue;
-                float score = (float)(lateral + Math.Abs(w) * 0.25);
-                if (score < bestScore) { bestScore = score; best = door; }
+                double score = HatchScore(prop, model);
+                if (double.IsNaN(score) || score >= bestScore) continue;
+                // a hatch another door here fits better is that door's (the Mk1 pods' top hatch is near the side door)
+                bool theirs = false;
+                if (Config.IvaHatch == "auto")
+                    foreach (var other in All)
+                    {
+                        if (other == this || other.part != part || !other.Working || other.Config == null || other.ModelRoot == null) continue;
+                        if (other.Config.IvaHatch == prop.propName) { theirs = true; break; }
+                        if (other.Config.IvaHatch != "auto") continue;
+                        double o = other.HatchScore(prop, model);
+                        if (!double.IsNaN(o) && o < score) { theirs = true; break; }
+                    }
+                if (theirs) continue;
+                bestScore = score;
+                best = door;
             }
             if (best == null)
             {
@@ -508,7 +535,27 @@ namespace SeamlessIVA
             }
             if (nW == 0) { hatchDoor = null; return; }
             hMinU = minU; hMaxU = maxU; hMinV = minV; hMaxV = maxV;
+            hDeeper = 0.03;
             haveHatchBox = true;
+            // the opening is what FreeIVA itself hides of the interior behind its hatch (its cutout), where it has one
+            var hatchProp = best.GetComponentInParent<InternalProp>();
+            if (hatchProp != null)
+                foreach (var mf in hatchProp.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null || !mf.name.StartsWith("cutout", StringComparison.OrdinalIgnoreCase)) continue;
+                    var b = mf.sharedMesh.bounds;
+                    Matrix4x4 toDoor = modelToDoor * model.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                    hMinU = hMinV = hMinW = double.MaxValue; hMaxU = hMaxV = hMaxW = double.MinValue;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        var c = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                        shape.ToDoor(MeshBridge.V(toDoor.MultiplyPoint3x4(c)), out double u, out double v, out double w);
+                        hMinU = Math.Min(hMinU, u); hMaxU = Math.Max(hMaxU, u); hMinV = Math.Min(hMinV, v); hMaxV = Math.Max(hMaxV, v);
+                        hMinW = Math.Min(hMinW, w); hMaxW = Math.Max(hMaxW, w);
+                    }
+                    hDeeper = 0;
+                    break;
+                }
             if (Config.IvaHatchHinge == "outer")
             {
                 hatchPivot = doorToModel.MultiplyPoint3x4(MeshBridge.V(hingePointDoor));
@@ -558,7 +605,8 @@ namespace SeamlessIVA
             return Carve.Doorway(shape, (u, v) => floor(u, v) + 0.003);
         }
 
-        /// <summary>The opening the inside hatch fills, as a box in door coordinates (its door at rest, 3 cm deeper),
+        /// <summary>The opening the inside hatch fills, as a box in door coordinates (FreeIVA's cutout behind it, else its
+        /// door at rest and 3 cm deeper),
         /// or null: whatever of the interior is in it blocks the way the hatch opens.</summary>
         internal List<HalfSpace> HatchOpening(InternalModel model)
         {
@@ -570,7 +618,7 @@ namespace SeamlessIVA
             {
                 new HalfSpace(r, hMaxU + V3.Dot(r, c)), new HalfSpace(-r, -(hMinU + V3.Dot(r, c))),
                 new HalfSpace(u, hMaxV + V3.Dot(u, c)), new HalfSpace(-u, -(hMinV + V3.Dot(u, c))),
-                new HalfSpace(n, hMaxW + V3.Dot(n, c)), new HalfSpace(-n, -(hMinW - 0.03 + V3.Dot(n, c))),
+                new HalfSpace(n, hMaxW + V3.Dot(n, c)), new HalfSpace(-n, -(hMinW - hDeeper + V3.Dot(n, c))),
             };
         }
 
