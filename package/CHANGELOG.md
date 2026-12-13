@@ -1,5 +1,18 @@
 # SeamlessIVA changelog
 
+## 0.2.10
+
+- No more square holes with "keep the IVA inside" on, and the Mk1 Lander Can's bars stay. FreeIVA already cuts its
+  hatch openings into the cabin as the game loads; SeamlessIVA cut them again, too big and through everything
+  behind them. It no longer does.
+- New setting (toolbar window, `alwaysShowInteriors`): draw the interior all the time, not only while a door is
+  open.
+- Mk1 Cockpit: the side door's frame runs straight in under the hull. It no longer shows outside the shut door.
+- Frames that taper to a wider inside hatch (Mk2 cabins, Mk2 Lander Cans) stay under a hull that curves away: no
+  more frame showing beside shut doors.
+- All stock doors were checked open and shut in the preview, which now shows FreeIVA's own cuts: no gaps found
+  between the frames and the interiors.
+
 ## 0.2.9
 
 - No more square holes in the interior round doors (in flight). FreeIVA throws its hatch cutout away once it has

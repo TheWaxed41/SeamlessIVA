@@ -105,7 +105,7 @@ namespace SeamlessIVA
             {
                 foreach (var d in ModuleSeamlessDoor.All)
                 {
-                    if (d.part == null || !d.IsAjar || views.ContainsKey(d.part.flightID)) continue;
+                    if (d.part == null || !(d.IsAjar || Settings.AlwaysShowInteriors) || views.ContainsKey(d.part.flightID)) continue;
                     var view = new InteriorView(d.part);
                     if (view.Wanted(cam)) views[d.part.flightID] = view;
                 }

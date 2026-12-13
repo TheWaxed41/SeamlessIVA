@@ -12,6 +12,8 @@ namespace SeamlessIVA
         public static bool ShowInteriors = true;
         /// <summary>In the editor, show a part's interior through its open doors.</summary>
         public static bool EditorInteriors = true;
+        /// <summary>Draw interiors (within range, and in the editor) all the time, not only while a door is open.</summary>
+        public static bool AlwaysShowInteriors = false;
         /// <summary>Interiors seen from outside are kept inside the part: clipped to the hull and out of doorways
         /// (doors and the hatches swinging with them excepted).</summary>
         public static bool KeepInsideHull = true;
@@ -42,6 +44,7 @@ namespace SeamlessIVA
                 n.TryGetValue("interiorRange", ref InteriorRange);
                 n.TryGetValue("showInteriors", ref ShowInteriors);
                 n.TryGetValue("editorInteriors", ref EditorInteriors);
+                n.TryGetValue("alwaysShowInteriors", ref AlwaysShowInteriors);
                 n.TryGetValue("keepInsideHull", ref KeepInsideHull);
                 n.TryGetValue("trimInteriors", ref TrimInteriors);
                 n.TryGetValue("cabinLight", ref CabinLight);
@@ -71,6 +74,7 @@ namespace SeamlessIVA
                 n.AddValue("interiorRange", InteriorRange, "draw interiors through open doors within this many metres of the camera");
                 n.AddValue("showInteriors", ShowInteriors);
                 n.AddValue("editorInteriors", EditorInteriors, "in the editor, show the interior through open doors (also in the toolbar window)");
+                n.AddValue("alwaysShowInteriors", AlwaysShowInteriors, "draw interiors all the time, not only while a door is open (also in the toolbar window)");
                 n.AddValue("keepInsideHull", KeepInsideHull, "nothing of the interior shows outside the part, doors excepted (also in the toolbar window)");
                 n.AddValue("trimInteriors", TrimInteriors, "hide interior pieces that stick out through the hull");
                 n.AddValue("cabinLight", CabinLight, "a soft light inside parts seen through an open door");

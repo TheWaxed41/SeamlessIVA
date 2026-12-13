@@ -361,9 +361,46 @@ namespace SeamlessIVA.Core
                 var bottom = new V2[ringN];
                 for (int k = 0; k < ringN; k++)
                     bottom[k] = inner == null ? ring[k] : RayHit(inner, innerMid, ring[k] - centre);
+                if (inner != null)
+                {
+                    // the frame runs from the hole's edge to the inner outline: where the inner outline lies out beyond a
+                    // hull that falls away (FreeIVA's hatch wider than the door, on a rounded hull), the frame would come
+                    // out through it. Pull its end in towards the edge until the whole run stays under the hull.
+                    double depthW = -shape.JambDepth * outSign;
+                    for (int k = 0; k < ringN; k++)
+                    {
+                        if (double.IsNaN(ringW[k])) continue;
+                        V2 edge = ring[k], far = bottom[k];
+                        for (int step = 10; step >= 0; step--)
+                        {
+                            V2 b = edge + (far - edge) * (step / 10.0);
+                            double bw = depthW;
+                            bool ok = true;
+                            if (Sample(b.X, b.Y, out double sb, out _, out _)) { if ((bw - (sb - 0.015 * outSign)) * outSign > 0) bw = sb - 0.015 * outSign; }
+                            else if (step > 0) ok = false;
+                            for (int f = 1; ok && f < 4; f++)
+                            {
+                                double t = f / 4.0;
+                                V2 q = edge + (b - edge) * t;
+                                double qw = ringW[k] + (bw - ringW[k]) * t;
+                                if (!Sample(q.X, q.Y, out double sq, out _, out _) || (qw - (sq - 0.002 * outSign)) * outSign > 0) ok = false;
+                            }
+                            if (ok || step == 0) { bottom[k] = b; break; }
+                        }
+                    }
+                }
                 // never above the hull where it starts (on a hull curving away from the door plane, a flat inner
                 // end can lie above the hull at the door's sides, and the frame would stand out of the part)
-                double Below(int k, double w) => (w - ringW[k]) * outSign > -0.015 ? ringW[k] - 0.015 * outSign : w;
+                // and below the hull over the inner end too (an inner outline wider than the hole goes in under a
+                // hull that may fall away faster than the frame does)
+                var surfAtBottom = new double[ringN];
+                for (int k = 0; k < ringN; k++)
+                {
+                    double sw = ringW[k];
+                    if (inner != null && Sample(bottom[k].X, bottom[k].Y, out double bw, out _, out _) && (bw - sw) * outSign < 0) sw = bw;
+                    surfAtBottom[k] = sw;
+                }
+                double Below(int k, double w) => (w - surfAtBottom[k]) * outSign > -0.015 ? surfAtBottom[k] - 0.015 * outSign : w;
                 double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign : Below(k, -shape.JambDepth * outSign);
                 for (int k = 0; k < ringN; k++)
                 {

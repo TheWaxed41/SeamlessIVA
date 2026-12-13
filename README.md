@@ -136,9 +136,9 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   by the doors already in it, so every door on a part (and on every copy of it) finds its hull.
 - **Keeping the interior inside** (`keepInsideHull`). On top of the convex-hull clip, `Carve.Without` takes convex
   regions out of each interior mesh, cutting triangles across their sides: each door's doorway (its outline, and
-  the frame's inner outline, as a prism down to the frame's inner end, in a 4x4 grid of columns whose floors
-  follow the hull's curve), and the box the inside hatch's door fills at rest (3 cm deeper). The hatch doors are
-  never clipped, and a hatch prop's frame is not carved out of its own opening.
+  the frame's inner outline, down to the frame's inner end, following the hull's curve). The hatch doors are never
+  clipped. FreeIVA's own hatch openings need nothing more: it cuts them into the shell's prefab as the game loads
+  (editor interiors included), then destroys its tools.
 - **The part's shape.** `ConvexBound`: half-spaces facing 400 spread directions plus the hull's own face
   directions (flat faces get exact planes), each at the farthest hull point, 3 mm in. Interiors are clipped to it;
   inside hatch doors are clipped where they rest (and, with `ivaHatchTrim`, kept behind their outside door's back
@@ -146,18 +146,21 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
 - **Doorway carve.** `Carve.Lining` gives a `Region`: a convex column split into cells (a fan of rays from the
   doorway's middle), each with a floor plane through the frame's points. Cells partition the column, so one pass
   over a triangle clips it to the column, then into each cell. Subtracting overlapping convex pieces one after
-  another multiplied the fragments exponentially. The hatch opening is FreeIVA's cutout (from the prop's prefab in
-  flight, where FreeIVA has destroyed it), applied to the shell only. Frames are two-sided.
+  another multiplied the fragments exponentially. Frames are two-sided.
 - **Preview trim.** `tools/preview` writes the game's bound, doorway and door-space planes, and
   `tools/blender/ivatrim.py` applies them to the interior and props as `InteriorView` does (`SIVA_NO_TRIM=1` and
-  `SIVA_KEEP=0` to compare).
-- **Frames on curved hulls.** A frame's inner end never lies less than 1.5 cm below the hull where it starts.
+  `SIVA_KEEP=0` to compare). It first makes FreeIVA's load-time cuts (prop `cutout`s into the hatch's target mesh,
+  `Cut` nodes' tools into theirs) and hides the tools.
+- **Frames on curved hulls.** A frame's inner end never lies less than 1.5 cm below the hull, where it starts or
+  where it ends. A frame tapering out to a wider inside hatch has its end pulled in towards the hole's edge until
+  the whole run stays under the hull.
+- **Always drawn** (`alwaysShowInteriors`). The interior views are made with every door shut too.
 - **Which inside hatch.** A door takes the nearest FreeIVA hatch prop (`ivaHatch = auto`) unless another door on
   the part fits it better (the Mk1 pods' top hatch sits close to the side door).
 - **Plugs** (`plug = true`). The door carries a copy of the frame, 3 mm inside it, facing out: a cone from the hull
   down to the inside hatch that swings out with both doors.
 - **Editor tool meshes.** FreeIVA's props never start in the editor, so its tool meshes (`cutout`, `tube`, colliders,
-  masks) are skipped by name. The opening carved behind an inside hatch is FreeIVA's `cutout` volume.
+  masks) are skipped by name.
 - **FreeIVA.** Harmony postfix on `FreeIvaHatch.GetInteraction` and prefix on `SetDesiredOpen`: an EVA hatch whose
   part has a door (matched by airlock name, else the nearest within 0.5 m) opens the door while it's shut.
 

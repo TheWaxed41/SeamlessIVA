@@ -58,6 +58,7 @@ namespace SeamlessIVA
             if (editor)
             {
                 if (!Settings.EditorInteriors || Part == null) return false;
+                if (Settings.AlwaysShowInteriors) return true;
                 foreach (var d in ModuleSeamlessDoor.All)
                     if (d.part == Part && d.IsAjar) return true;
                 return false;
@@ -65,7 +66,7 @@ namespace SeamlessIVA
             if (!Settings.ShowInteriors || cam == null || Part == null || Part.vessel == null || !Part.vessel.loaded) return false;
             if (CameraManager.Instance == null || CameraManager.Instance.currentCameraMode != CameraManager.CameraMode.Flight) return false;
             if (MapView.MapIsEnabled) return false;
-            bool ajar = false;
+            bool ajar = Settings.AlwaysShowInteriors;
             foreach (var d in ModuleSeamlessDoor.All)
                 if (d.part == Part && d.IsAjar) { ajar = true; break; }
             if (!ajar) return false;
@@ -150,7 +151,6 @@ namespace SeamlessIVA
             var doorways = new List<KeyValuePair<ModuleSeamlessDoor, Region>>();
             var hatches = new HashSet<Transform>();   // the hatches' doors: clipped to the hull only, at rest
             var hatchOwner = new Dictionary<Transform, ModuleSeamlessDoor>();
-            var openings = new HashSet<Region>();
             foreach (var d in ModuleSeamlessDoor.All)
             {
                 if (d.part != Part || d.ModelRoot == null || d.Config == null) continue;
@@ -162,13 +162,9 @@ namespace SeamlessIVA
                 }
                 if (keep)
                 {
+                    // (FreeIVA's own hatch openings are cut into the shell's prefab as the game loads, editor
+                    // interiors included: nothing more to take out behind the inside hatches)
                     doorways.Add(new KeyValuePair<ModuleSeamlessDoor, Region>(d, d.Doorway()));
-                    var opening = d.HatchOpening(model);
-                    if (opening != null)
-                    {
-                        doorways.Add(new KeyValuePair<ModuleSeamlessDoor, Region>(d, opening));
-                        openings.Add(opening);
-                    }
                 }
             }
             int carved = 0;
@@ -223,12 +219,9 @@ namespace SeamlessIVA
                             var toBound = MeshBridge.ToAffine(door.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
                             var data = MeshBridge.FromMesh(mesh);
                             var clipped = door.Bound.Clip(data, toBound, out int n);
-                            // FreeIVA cuts only the shell with its cutouts, never the props (a seat over a floor hatch)
-                            bool inProp = r.GetComponentInParent<InternalProp>() != null;
                             foreach (var dw in doorways)
                             {
                                 if (clipped == null) break;
-                                if (inProp && openings.Contains(dw.Value)) continue;
                                 var toDoor = MeshBridge.ToAffine(dw.Key.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
                                 clipped = Carve.Without(clipped, toDoor, dw.Value, out int c);
                                 n += c;

@@ -234,3 +234,29 @@ def to_door(frame, p):
     c, r, u, n = (np.array(frame[k]) for k in ("c", "r", "u", "n"))
     d = np.array(p) - c
     return d @ r, d @ u, d @ n
+
+
+def hull_region(points_blender):
+    """The convex hull of points (Blender coordinates) as a whole region in Unity part coordinates, or None."""
+    import bmesh
+    bm = bmesh.new()
+    for p in points_blender:
+        bm.verts.new(p)
+    res = bmesh.ops.convex_hull(bm, input=bm.verts)
+    faces = [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]
+    if not faces:
+        bm.free()
+        return None
+    import mathutils
+    cen = sum(points_blender, mathutils.Vector((0, 0, 0))) / len(points_blender)
+    planes = []
+    for f in faces:
+        n = f.normal.copy()
+        if n.length < 1e-9:
+            continue
+        d = n.dot(f.verts[0].co)
+        if n.dot(cen) > d:
+            n, d = -n, -d
+        planes.append([n.x, n.z, n.y, d])
+    bm.free()
+    return {"column": planes, "cells": [{"sides": [], "floor": None}]}

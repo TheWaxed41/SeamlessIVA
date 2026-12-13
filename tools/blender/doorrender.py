@@ -39,6 +39,8 @@ def import_props(spec, trim=None):
         new = [o for o in bpy.data.objects if o not in before]
         for ob in new:
             ob["siva_iva"] = True
+            if pr.get("prop", -1) >= 0:
+                ob["siva_prop"] = True
             if swing and pr.get("prop") == swing["prop"]:
                 ob["siva_hprop"] = True
         place = u2b_matrix(pr["m"])
@@ -148,7 +150,7 @@ def main():
                 ob.rotation_mode = "QUATERNION"
                 ob.rotation_quaternion = (0, 0, 0.70710678, -0.70710678) if iva else (1, 0, 0, 0)
             base = ob.name.split(".")[0].split("\u2227")[0]  # the importer appends "∧" to object names
-            if base in spec["hide"] and ob.type == "MESH":
+            if base in (spec.get("hideIva", []) if iva else spec["hide"]) and ob.type == "MESH":
                 originals[(base, iva)] = ob
                 ob.hide_render = True
             low = ob.name.lower()
@@ -156,34 +158,76 @@ def main():
                 ob.hide_render = True
             if not iva and spec.get("noHull") and ob.type == "MESH":
                 ob.hide_render = True
-            if iva and spec.get("hideIvaProps") and ob.type == "MESH" and base not in spec["hide"]:
+            if iva and spec.get("hideIvaProps") and ob.type == "MESH" and base not in spec.get("hideIva", []):
                 ob.hide_render = True
     bpy.context.view_layer.update()
     result = json.load(open(spec["result"])) if spec["result"] else {"pieces": []}
     trim = result.get("trim")
     import_props(spec, trim)
+    # as FreeIVA does while the game loads: each hatch prop's cutout cut out of the shell it names, and its Cut
+    # nodes (a tool mesh out of a target mesh); then the tools are gone
+    ct = spec.get("cutTargets") or {}
+    hatch_targets = set(ct.get("hatch") or [])
+    node_cuts = [tuple(x) for x in ct.get("cuts") or []]
+    tools = {}
+    for ob in bpy.data.objects:
+        nm = base_name(ob)
+        if ob.type != "MESH" or not ob.get("siva_iva"):
+            continue
+        if nm.lower().startswith("cutout") or nm in {t for t, _ in node_cuts}:
+            ob.hide_render = True
+            if len(ob.data.vertices) >= 4:
+                tools.setdefault(nm, []).append((ob, ivatrim.hull_region([ob.matrix_world @ v.co for v in ob.data.vertices])))
+    jobs = []  # (target name, region)
+    for nm, lst in tools.items():
+        for ob, reg in lst:
+            if reg is None:
+                continue
+            if ob.get("siva_prop"):
+                jobs += [(t, reg) for t in hatch_targets]
+            jobs += [(tg, reg) for tl, tg in node_cuts if tl == nm and not ob.get("siva_prop")]
+    n = 0
+    for ob in list(bpy.data.objects):
+        if ob.type != "MESH" or ob.hide_render or not ob.get("siva_iva"):
+            continue
+        regs = [r for t, r in jobs if t == base_name(ob)]
+        if regs:
+            ob.data = ob.data.copy()
+            n += ivatrim.trim_object(ob, None, regs)[0]
+    if jobs:
+        print(f"interior trimmed: FreeIVA's cuts ({len(jobs)}) took {n} triangles")
     if trim and not os.environ.get("SIVA_NO_TRIM"):
         keep = os.environ.get("SIVA_KEEP", "1") == "1"
-        opening = None
-        frame = result["frame"]
-        for ob in bpy.data.objects:
-            if ob.get("siva_hprop") and ob.type == "MESH" and base_name(ob).lower().startswith("cutout"):
-                M = ob.matrix_world
-                pts = [ivatrim.to_door(frame, ivatrim.b2u(M @ v.co)) for v in ob.data.vertices]
-                if pts:
-                    opening = ivatrim.prism(frame, [(p[0], p[1]) for p in pts], min(p[2] for p in pts), max(p[2] for p in pts))
-                    break
         changed = 0
         for ob in list(bpy.data.objects):
             if ob.type != "MESH" or ob.hide_render or not ob.get("siva_iva") or ob.get("siva_hatch"):
                 continue
-            regions = [trim["doorway"]] + ([opening] if opening and ob.get("siva_shell") else []) if keep else []
             ob.data = ob.data.copy()
-            n, left = ivatrim.trim_object(ob, trim["bound"], regions)
+            n, left = ivatrim.trim_object(ob, trim["bound"], [trim["doorway"]] if keep else [])
             changed += n
             if not left:
                 ob.hide_render = True
-        print(f"interior trimmed: {changed} triangles cut" + (", opening from FreeIVA's cutout" if opening else ""))
+        print(f"interior trimmed: {changed} triangles cut")
+    for nm in (os.environ.get("SIVA_HIDE_OBJ") or "").split(","):
+        for ob in bpy.data.objects:
+            if nm and base_name(ob) == nm:
+                ob.hide_render = True
+    near = os.environ.get("SIVA_NEAR")  # x,y,z,r (Unity part coordinates): list the visible meshes there
+    if near:
+        x, y, z, rr = (float(t) for t in near.split(","))
+        q = mathutils.Vector(u2b((x, y, z)))
+        for ob in bpy.data.objects:
+            if ob.type != "MESH" or ob.hide_render:
+                continue
+            if not len(ob.data.vertices):
+                continue
+            ws = [ob.matrix_world @ v.co for v in ob.data.vertices]
+            lo = [min(w[i] for w in ws) for i in range(3)]
+            hi = [max(w[i] for w in ws) for i in range(3)]
+            d = math.sqrt(sum(max(lo[i] - q[i], 0, q[i] - hi[i]) ** 2 for i in range(3)))
+            if d < rr:
+                par = ob.parent.name if ob.parent else ""
+                print(f"NEAR {ob.name} (parent {par}) {len(ob.data.polygons)} faces, {d:.3f} m")
     for piece in result["pieces"]:
         if spec.get("noHull") and not piece["iva"]:
             continue
@@ -274,6 +318,15 @@ def main():
             bpy.context.object.data.materials.append(mm)
     scene.render.filepath = spec["out"]
     bpy.ops.render.render(write_still=True)
+    for mv in spec.get("more") or []:
+        eye, at, up = u2b(mv["eye"]), u2b(mv["at"]), u2b(spec["up"])
+        fwd = (at - eye).normalized()
+        right = fwd.cross(up).normalized()
+        up = right.cross(fwd).normalized()
+        cam.location = eye
+        cam.rotation_euler = mathutils.Matrix((right, up, -fwd)).transposed().to_euler()
+        scene.render.filepath = mv["out"]
+        bpy.ops.render.render(write_still=True)
 
 
 main()

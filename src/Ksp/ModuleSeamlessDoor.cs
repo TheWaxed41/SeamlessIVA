@@ -48,8 +48,6 @@ namespace SeamlessIVA
         bool hatchMoved;
         // where the inside hatch's door stands at rest (door coordinates): the opening it fills
         double hMinU, hMaxU, hMinV, hMaxV, hMinW, hMaxW;
-        List<HalfSpace> hatchOpening; // FreeIVA's cutout behind the inside hatch, as a prism
-        bool haveHatchBox;
         // an attach node over this door (an end hatch): something attached there keeps it shut
         bool blocked;
         float blockCheck;
@@ -481,7 +479,6 @@ namespace SeamlessIVA
             hatchFor = model;
             hatchTried = true;
             hatchDoor = null;
-            haveHatchBox = false;
             hatchMoved = false;
             if (model == null || !haveHinge || Config.IvaHatch == "none") return;
             Matrix4x4 doorToModel = DoorToModel();
@@ -538,44 +535,6 @@ namespace SeamlessIVA
             }
             if (nW == 0) { hatchDoor = null; return; }
             hMinU = minU; hMaxU = maxU; hMinV = minV; hMaxV = maxV;
-            haveHatchBox = true;
-            // the opening is what FreeIVA itself hides of the interior behind its hatch (its cutout, round or square
-            // as it is), where it has one
-            hatchOpening = null;
-            var hatchProp = best.GetComponentInParent<InternalProp>();
-            if (hatchProp != null)
-            {
-                Matrix4x4 propToDoor = modelToDoor * model.transform.worldToLocalMatrix * hatchProp.transform.localToWorldMatrix;
-                // FreeIVA destroys the cutout once it has cut the shell with it (in flight): then the prop's prefab has it
-                hatchOpening = CutoutPrism(hatchProp.transform, propToDoor, shape);
-                if (hatchOpening == null)
-                {
-                    InternalProp prefab = null;
-                    try
-                    {
-                        foreach (var ip in PartLoader.Instance.internalProps)
-                            if (ip != null && ip.propName == hatchProp.propName) { prefab = ip; break; }
-                    }
-                    catch (Exception) { }
-                    if (prefab != null) hatchOpening = CutoutPrism(prefab.transform, propToDoor, shape);
-                }
-                if (hatchOpening == null)
-                {
-                    // else the hatch door's own outline (round or rounded as it is), not its box
-                    var uvs = new List<V2>();
-                    foreach (var mf in best.GetComponentsInChildren<MeshFilter>(true))
-                    {
-                        if (mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
-                        Matrix4x4 toDoor = modelToDoor * model.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
-                        foreach (var vtx in mf.sharedMesh.vertices)
-                        {
-                            shape.ToDoor(MeshBridge.V(toDoor.MultiplyPoint3x4(vtx)), out double u, out double v, out _);
-                            uvs.Add(new V2(u, v));
-                        }
-                    }
-                    if (uvs.Count >= 3) hatchOpening = Carve.Prism(shape, uvs, hMinW - 0.03, hMaxW);
-                }
-            }
             if (Config.IvaHatchHinge == "outer")
             {
                 hatchPivot = doorToModel.MultiplyPoint3x4(MeshBridge.V(hingePointDoor));
@@ -603,28 +562,6 @@ namespace SeamlessIVA
             hatchScale = (float)(full / Config.OpenAngle);
         }
 
-        /// <summary>The prism over the cutout mesh under a prop (or its prefab), placed by <paramref name="propToDoor"/>
-        /// (the live prop's placement), or null.</summary>
-        static List<HalfSpace> CutoutPrism(Transform prop, Matrix4x4 propToDoor, DoorShape shape)
-        {
-            foreach (var mf in prop.GetComponentsInChildren<MeshFilter>(true))
-            {
-                if (mf.sharedMesh == null || !mf.sharedMesh.isReadable || !mf.name.StartsWith("cutout", StringComparison.OrdinalIgnoreCase)) continue;
-                Matrix4x4 toDoor = propToDoor * prop.worldToLocalMatrix * mf.transform.localToWorldMatrix;
-                var uvs = new List<V2>();
-                double w0 = double.MaxValue, w1 = double.MinValue;
-                foreach (var vtx in mf.sharedMesh.vertices)
-                {
-                    shape.ToDoor(MeshBridge.V(toDoor.MultiplyPoint3x4(vtx)), out double u, out double v, out double w);
-                    uvs.Add(new V2(u, v));
-                    w0 = Math.Min(w0, w); w1 = Math.Max(w1, w);
-                }
-                var prism = Carve.Prism(shape, uvs, w0, w1);
-                if (prism != null) return prism;
-            }
-            return null;
-        }
-
         /// <summary>The door of the interior's hatch that swings with this door (linked now if need be), or null.</summary>
         internal Transform InsideHatch(InternalModel model)
         {
@@ -642,23 +579,6 @@ namespace SeamlessIVA
             double depth = Config.IvaMeshes.Count > 0 ? Math.Min(shape.JambDepth, Config.IvaShape.DepthIn) : shape.JambDepth;
             var map = skin;
             return Carve.Lining(shape, (u, v) => map != null ? map.W(u, v) : 0, depth, 0.003);
-        }
-
-        /// <summary>The opening the inside hatch fills, in door coordinates: FreeIVA's cutout behind it (as a prism
-        /// over its outline), else a box round its door at rest and 3 cm deeper; or null: whatever of the interior is in it blocks the way the hatch opens.</summary>
-        internal Region HatchOpening(InternalModel model)
-        {
-            EnsureHatch(model);
-            if (hatchDoor == null || !haveHatchBox) return null;
-            if (hatchOpening != null) return Region.Convex(hatchOpening);
-            var sh = Config.Shape;
-            V3 c = sh.Center, r = sh.R, u = sh.U, n = sh.N;
-            return Region.Convex(new List<HalfSpace>
-            {
-                new HalfSpace(r, hMaxU + V3.Dot(r, c)), new HalfSpace(-r, -(hMinU + V3.Dot(r, c))),
-                new HalfSpace(u, hMaxV + V3.Dot(u, c)), new HalfSpace(-u, -(hMinV + V3.Dot(u, c))),
-                new HalfSpace(n, hMaxW + V3.Dot(n, c)), new HalfSpace(-n, -(hMinW - 0.03 + V3.Dot(n, c))),
-            });
         }
 
         /// <summary>The space the outside door takes when shut (door coordinates, as convex pieces): from its back face

@@ -21,7 +21,7 @@ namespace SeamlessIVA
                 {
                     foreach (var d in ModuleSeamlessDoor.All)
                     {
-                        if (d.part == null || !d.IsAjar || views.ContainsKey(d.part)) continue;
+                        if (d.part == null || !(d.IsAjar || Settings.AlwaysShowInteriors) || views.ContainsKey(d.part)) continue;
                         views[d.part] = new InteriorView(d.part, editor: true);
                     }
                 }
@@ -106,6 +106,12 @@ namespace SeamlessIVA
             if (editor != Settings.EditorInteriors)
             {
                 Settings.EditorInteriors = editor;
+                Settings.Save();
+            }
+            bool always = GUILayout.Toggle(Settings.AlwaysShowInteriors, " Always draw the IVA (not only while a door is open)");
+            if (always != Settings.AlwaysShowInteriors)
+            {
+                Settings.AlwaysShowInteriors = always;
                 Settings.Save();
             }
             bool keep = GUILayout.Toggle(Settings.KeepInsideHull, " Keep the IVA inside the part (doors excepted)");

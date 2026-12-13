@@ -128,6 +128,25 @@ def other_doors(cfg_path, door):
     return out
 
 
+def cut_targets(assets, internal):
+    """FreeIVA's load-time cuts in this INTERNAL: the shells its hatch props' cutouts cut (autoCutoutTargetName,
+    cutoutTargetTransformName) and its Cut nodes (tool -> target)."""
+    import re
+    if not assets or not internal:
+        return {"hatch": [], "cuts": []}
+    names, cuts = set(), set()
+    for f in (Path(assets) / "FreeIva").rglob("*.cfg"):
+        text = f.read_text(errors="ignore")
+        if not re.search(re.escape(internal) + r"\b", text):
+            continue
+        names.update(m.strip() for m in re.findall(r"(?:autoCutoutTargetName|cutoutTargetTransformName)\s*=\s*(\S+)", text))
+        for body in re.findall(r"\bCut\s*\{([^}]*)\}", text):
+            kv = dict((k, v.strip()) for k, v in re.findall(r"(\w+)\s*=\s*(\S+)", body))
+            if kv.get("tool") and kv.get("target"):
+                cuts.add((kv["tool"], kv["target"]))
+    return {"hatch": sorted(names), "cuts": sorted(cuts)}
+
+
 def find_hatch(assets, internal, door, frame, hinge, angle, others=()):
     """The interior's props (model, placement in part space) and the inside hatch's swing, as the game picks them."""
     _, extra, plist = ivaprops.props(assets, internal)
@@ -235,6 +254,7 @@ def main():
     ap.add_argument("--view", default="out", choices=["out", "in", "side", "top", "corner"])
     ap.add_argument("--eye", help="camera at r,u,n in the door's frame (right, up, out), metres; overrides --view")
     ap.add_argument("--at", help="with --eye: look at r,u,n (default the door's middle)")
+    ap.add_argument("--also", action="append", help="another view in the same run: eye r,u,n[@at r,u,n], written to <out>_<k>.png")
     ap.add_argument("--dist", type=float, default=2.2)
     ap.add_argument("--fov", type=float, default=40)
     ap.add_argument("--hide-iva-props", action="store_true")
@@ -325,11 +345,19 @@ def main():
             return [c[i] + upn[i] * r_ + uu[i] * u_ + n[i] * n_ for i in range(3)]
         eye = door_point(a.eye)
         at = door_point(a.at) if a.at else c
+    more = []
+    for k, v in enumerate(a.also or []):
+        e_, _, t_ = v.partition("@")
+        more.append({"eye": door_point(e_), "at": door_point(t_) if t_ else c})
     png = Path(a.out) if a.out else out_dir / f"{stem}_{'measure' if a.measure else a.view}_{int(a.angle)}.png"
-    render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes + iva_meshes,
+    render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes, "hideIva": iva_meshes,
+              "cutTargets": cut_targets(a.assets, a.internal),
               "eye": eye, "at": at, "up": up, "fov": a.fov, "out": str(png.resolve()),
               "hideIvaProps": a.hide_iva_props, "solid": a.solid, "noHull": a.no_hull,
               "props": props, "swing": swing, "res": a.res}
+    for k, mv in enumerate(more if a.eye else []):
+        mv["out"] = str(png.resolve().with_name(png.stem + f"_{k}.png"))
+    render["more"] = more if a.eye else []
     if a.measure:
         # door frame as the game computes it (DoorShape): U = up made perpendicular to N, R = N x U
         dot = sum(up[i] * n[i] for i in range(3))
@@ -355,7 +383,7 @@ def main():
         print(r.stdout[-3000:], r.stderr[-3000:])
         sys.exit("render failed")
     for line in r.stdout.splitlines():
-        if line.startswith(("SWING", "prop not imported", "interior trimmed", "Traceback", "Error")) or "Error:" in line:
+        if line.startswith(("SWING", "prop not imported", "interior trimmed", "Traceback", "Error", "NEAR")) or "Error:" in line:
             print(line[:400])
     print("render:", png)
 

@@ -322,8 +322,12 @@ namespace SeamlessIVA.Core
                 foreach (var o in outer)
                 {
                     double t = top(o.X, o.Y);
-                    double bw = Math.Min(-depth, t - 0.015);
                     V2 i = HullCutter.RayHit(inner, im, o - mid);
+                    double bw = Math.Min(-depth, Math.Min(t, top(i.X, i.Y)) - 0.015);
+                    // an inner outline beyond the hole (the frame going in under the hull): the space taken stops at
+                    // the hole's edge there (the cells must stay within the column)
+                    double ri = (i - im).Length, ro = (o - im).Length;
+                    if (ri > ro * 0.999 && ri > 1e-9) i = im + (i - im) * (ro * 0.999 / ri);
                     rays.Add(new[] { new V3(i.X, i.Y, bw + lift), new V3(o.X, o.Y, t + lift) });
                     lowest = Math.Min(lowest, bw);
                 }
