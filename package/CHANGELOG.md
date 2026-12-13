@@ -1,5 +1,10 @@
 # SeamlessIVA changelog
 
+## 0.2.12
+
+- Mk1 Inline Cockpit: the canopy's hinge is at its front tip, where the canopy meets the nose (it sat 4 cm back,
+  on a line across the canopy's curved front).
+
 ## 0.2.11
 
 - Doors with a black outline painted round them (Mk1 and Mk2 cockpits, Mk1, Mk2 and Mk3 cabins, the Mk3 cockpit)

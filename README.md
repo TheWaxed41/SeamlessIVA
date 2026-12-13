@@ -147,6 +147,13 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   doorway's middle), each with a floor plane through the frame's points. Cells partition the column, so one pass
   over a triangle clips it to the column, then into each cell. Subtracting overlapping convex pieces one after
   another multiplied the fragments exponentially. Frames are two-sided.
+- **Hole probe** (`SIVA_PROBE=out.json`, `SIVA_PROBE_ONLY=1` to skip the render; `tools/blender/probe.py`). Rays from
+  nine eyes outside an open door through points across its opening, past back faces (KSP culls them) until a front
+  face stops them, counting only rays that go into the hull. One nothing stops sees out of the part: it is a
+  window when it passes glass just before it leaves (meshes whose materials are all translucent; hidden in the
+  preview, as they are see-through in the game) or close to a FreeIVA hatch's middle (its porthole), else a hole.
+  The IVA's depth mask is reported but can't tell windows (the Mk2 Lander Can's covers them). `SIVA_BG=r,g,b`
+  renders on a loud background to see the holes.
 - **Preview trim.** `tools/preview` writes the game's bound, doorway and door-space planes, and
   `tools/blender/ivatrim.py` applies them to the interior and props as `InteriorView` does (`SIVA_NO_TRIM=1` and
   `SIVA_KEEP=0` to compare). It first makes FreeIVA's load-time cuts (prop `cutout`s into the hatch's target mesh,

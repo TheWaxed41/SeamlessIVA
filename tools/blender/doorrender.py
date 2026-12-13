@@ -42,6 +42,8 @@ def import_props(spec, trim=None):
             ob["siva_iva"] = True
             if pr.get("prop", -1) >= 0:
                 ob["siva_prop"] = True
+            if "hatch" in os.path.basename(os.path.dirname(pr["mu"])).lower() or "hatch" in os.path.basename(pr["mu"]).lower():
+                ob["siva_hatchprop"] = str(pr.get("prop"))
             if swing and pr.get("prop") == swing["prop"]:
                 ob["siva_hprop"] = True
         place = u2b_matrix(pr["m"])
@@ -95,6 +97,23 @@ def import_props(spec, trim=None):
                         for o in [ob] + list(ob.children_recursive):
                             o.hide_render = True
     bpy.context.view_layer.update()
+
+
+GLASS = ("translucent", "transparent", "additive")
+
+
+def hide_glass():
+    """Meshes drawn see-through in the game (KSP/Alpha/Translucent: the Mk1 cockpits' inner canopy glass, flags)
+    would hide what is behind them here: hidden (SIVA_GLASS=1 keeps them)."""
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or not ob.data.materials:
+            continue
+        names = [(getattr(getattr(m, "mumatprop", None), "shaderName", "") or "").lower() for m in ob.data.materials if m]
+        if names and all("depthmask" in n for n in names) and ob.get("siva_iva"):
+            ob["siva_mask"] = True   # the IVA's depth mask: covers all but its windows (probe.py)
+        if names and all(any(g in n for g in GLASS) for n in names) and not ob.hide_render:
+            ob.hide_render = True
+            ob["siva_glass"] = True
 
 
 def simple_textures():
@@ -162,9 +181,13 @@ def main():
             if iva and spec.get("hideIvaProps") and ob.type == "MESH" and base not in spec.get("hideIva", []):
                 ob.hide_render = True
     bpy.context.view_layer.update()
+    if not os.environ.get("SIVA_GLASS"):
+        hide_glass()
     result = json.load(open(spec["result"])) if spec["result"] else {"pieces": []}
     trim = result.get("trim")
     import_props(spec, trim)
+    if not os.environ.get("SIVA_GLASS"):
+        hide_glass()
     # as FreeIVA does while the game loads: each hatch prop's cutout cut out of the shell it names, and its Cut
     # nodes (a tool mesh out of a target mesh); then the tools are gone
     ct = spec.get("cutTargets") or {}
@@ -288,6 +311,12 @@ def main():
     for m in bpy.data.materials:
         m.use_backface_culling = True
   # as in KSP: single-sided surfaces
+    if os.environ.get("SIVA_PROBE"):
+        # look for holes through the door (tools/blender/probe.py); SIVA_PROBE_ONLY=1 skips the render
+        import probe
+        probe.run(result, os.environ["SIVA_PROBE"])
+        if os.environ.get("SIVA_PROBE_ONLY"):
+            return
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
@@ -297,6 +326,12 @@ def main():
         scene.display.shading.light = "FLAT"
         scene.view_settings.exposure = float(spec.get("exposure", 0.6))
     scene.display.shading.show_backface_culling = True
+    if os.environ.get("SIVA_BG"):
+        # a loud background (r,g,b), so anything seen out of the part shows
+        w = bpy.data.worlds.new("bg")
+        w.color = tuple(float(x) for x in os.environ["SIVA_BG"].split(","))
+        scene.world = w
+        scene.display.shading.background_type = "WORLD"
     scene.render.resolution_x = scene.render.resolution_y = int(spec.get("res", 800))
     cam_data = bpy.data.cameras.new("cam")
     cam_data.angle = math.radians(spec["fov"])

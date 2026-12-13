@@ -341,7 +341,8 @@ def main():
         def door_point(t):
             r_, u_, n_ = (float(x) for x in t.split(","))
             upn = [x / math.sqrt(sum(y * y for y in right)) for x in right]
-            uu = [n[1] * upn[2] - n[2] * upn[1], n[2] * upn[0] - n[0] * upn[2], n[0] * upn[1] - n[1] * upn[0]]
+            # up = right x out (out x right pointed down: --eye's u was flipped before 0.2.12)
+            uu = [upn[1] * n[2] - upn[2] * n[1], upn[2] * n[0] - upn[0] * n[2], upn[0] * n[1] - upn[1] * n[0]]
             return [c[i] + upn[i] * r_ + uu[i] * u_ + n[i] * n_ for i in range(3)]
         eye = door_point(a.eye)
         at = door_point(a.at) if a.at else c
@@ -383,7 +384,7 @@ def main():
         print(r.stdout[-3000:], r.stderr[-3000:])
         sys.exit("render failed")
     for line in r.stdout.splitlines():
-        if line.startswith(("SWING", "prop not imported", "interior trimmed", "Traceback", "Error", "NEAR", "lining", "OUTSIDE")) or "Error:" in line:
+        if line.startswith(("SWING", "prop not imported", "interior trimmed", "Traceback", "Error", "NEAR", "lining", "PROBE")) or "Error:" in line:
             print(line[:400])
     print("render:", png)
 
