@@ -210,8 +210,12 @@ def find_hatch(assets, internal, door, frame, hinge, angle, others=()):
             if sum((turned[i] - mid[i]) * N[i] for i in range(3)) < 0:
                 axis = [-x for x in axis]
             pivot = a_
+        t = max(float(door.get("leafThickness", 0.03)), 0.005) + 0.002
         swing = {"prop": idx, "door": obj.transform.name, "rot": mat_rot_about(pivot, axis, angle * scale),
-                 "name": pr.name}
+                 "name": pr.name,
+                 # as the game draws it: nothing of it outwards of the outside door's back face (flat here)
+                 "cut": {"point": [c[i] - N[i] * t for i in range(3)], "normal": list(N)}
+                 if door.get("ivaHatchTrim", "true").strip().lower() != "false" else None}
     for e in extra:
         out.append({"mu": str(e), "m": iva, "prop": -1})
     return out, swing

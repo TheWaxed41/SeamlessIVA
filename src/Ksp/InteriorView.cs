@@ -148,7 +148,8 @@ namespace SeamlessIVA
             // keeping the interior inside: each door's doorway is taken out of it, but never the doors' own pieces
             // (the hatches that swing with them), which open out through it
             var doorways = new List<KeyValuePair<ModuleSeamlessDoor, List<HalfSpace>>>();
-            var hatches = new HashSet<Transform>();   // the hatches' doors: never clipped
+            var hatches = new HashSet<Transform>();   // the hatches' doors: clipped to the hull only, at rest
+            var hatchOwner = new Dictionary<Transform, ModuleSeamlessDoor>();
             var hatchProps = new HashSet<Transform>(); // the rest of those props: not cleared from their own opening
             var openings = new HashSet<List<HalfSpace>>();
             foreach (var d in ModuleSeamlessDoor.All)
@@ -158,6 +159,7 @@ namespace SeamlessIVA
                 if (h != null)
                 {
                     hatches.Add(h);
+                    hatchOwner[h] = d;
                     var prop = h.GetComponentInParent<InternalProp>();
                     if (prop != null) hatchProps.Add(prop.transform);
                 }
@@ -184,7 +186,38 @@ namespace SeamlessIVA
                     var mf = r.GetComponent<MeshFilter>();
                     if (mf == null || mf.sharedMesh == null || IsMask(r)) continue;
                     var mesh = mf.sharedMesh;
-                    bool ours = r.name.StartsWith("SeamlessDoor_", StringComparison.Ordinal) || Under(r.transform, hatches);
+                    bool ours = r.name.StartsWith("SeamlessDoor_", StringComparison.Ordinal);
+                    Transform hatch = HatchOf(r.transform, hatches);
+                    if (hatch != null)
+                    {
+                        // a hatch's door swings with its door, so it is clipped where it rests (to the hull only: it
+                        // stood out through its closed outside door), and the clipped door swings
+                        if (trim && mesh.isReadable)
+                        {
+                            string hk = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount + "/hatch at rest";
+                            if (!trimCache.TryGetValue(hk, out var ht))
+                            {
+                                Matrix4x4 rest = model.transform.localToWorldMatrix * hatchOwner[hatch].HatchRest
+                                                 * hatch.worldToLocalMatrix * r.transform.localToWorldMatrix;
+                                var clippedHatch = door.Bound.Clip(MeshBridge.FromMesh(mesh), MeshBridge.ToAffine(door.ModelRoot.worldToLocalMatrix * toWorld * rest), out int hn);
+                                // and out of its own outside door (it swings with it as one thick door)
+                                var owner = hatchOwner[hatch];
+                                var toOwner = MeshBridge.ToAffine(owner.ModelRoot.worldToLocalMatrix * toWorld * rest);
+                                foreach (var piece in owner.Config.IvaHatchTrim ? owner.LeafSpace() : new List<List<HalfSpace>>())
+                                {
+                                    if (clippedHatch == null) break;
+                                    clippedHatch = Carve.Without(clippedHatch, toOwner, piece, out int lc);
+                                    hn += lc;
+                                }
+                                ht = clippedHatch == null ? null : hn == 0 ? mesh : MeshBridge.ToMesh(clippedHatch, mesh.name + " (inside the hull)");
+                                trimCache[hk] = ht;
+                            }
+                            if (ht == null) { dropped++; continue; }
+                            if (ht != mesh) trimmed++;
+                            mesh = ht;
+                        }
+                        ours = true;
+                    }
                     if (trim && !ours && mesh.isReadable)
                     {
                         string key = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount + (keep ? "/kept" : "")
@@ -220,6 +253,14 @@ namespace SeamlessIVA
             }
             Log.Info($"interior view of {Part.partInfo.name} ('{model.internalName}'): {items.Count} renderers, " +
                      (trim ? $"{trimmed} clipped and {dropped} hidden at the hull" + (keep ? $", {carved} out of doorways" : "") : "not clipped"));
+        }
+
+        Transform HatchOf(Transform t, HashSet<Transform> roots)
+        {
+            if (roots.Count == 0) return null;
+            for (var x = t; x != null && x != model.transform; x = x.parent)
+                if (roots.Contains(x)) return x;
+            return null;
         }
 
         bool Under(Transform t, HashSet<Transform> roots)

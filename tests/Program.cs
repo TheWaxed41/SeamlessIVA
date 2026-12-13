@@ -36,6 +36,7 @@ namespace SeamlessIVA.Tests
             LoftedFrame();
             TwoDoorsInOneHull();
             DoorwayCarve();
+            BoundFlatFaces();
             ShellNearHullOnly();
             BoundTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
@@ -271,6 +272,25 @@ namespace SeamlessIVA.Tests
                 for (int k = 0; k + 2 < sub.Count; k += 3)
                     area += V3.Cross(m.Positions[sub[k + 1]] - m.Positions[sub[k]], m.Positions[sub[k + 2]] - m.Positions[sub[k]]).Length / 2;
             return area;
+        }
+
+        static void BoundFlatFaces()
+        {
+            // a box 1.0 x 1.0 x 0.4, turned 7 degrees about y so no spread direction lines up with its faces
+            var pts = new List<V3>();
+            double ang = 7 * Math.PI / 180, ca = Math.Cos(ang), sa = Math.Sin(ang);
+            for (int i = 0; i < 8; i++)
+            {
+                double x = (i & 1) == 0 ? -0.5 : 0.5, y = (i & 2) == 0 ? -0.2 : 0.2, z = (i & 4) == 0 ? -0.5 : 0.5;
+                pts.Add(new V3(x * ca + z * sa, y, -x * sa + z * ca));
+            }
+            V3 faceN = new V3(sa, 0, ca); // the +z face's normal, turned
+            var probe = faceN * 0.51;     // 1 cm off the face's middle
+            var spread = new ConvexBound(pts, 400, 0);
+            var faces = new ConvexBound(pts, new List<V3> { faceN, -faceN, new V3(ca, 0, -sa), new V3(-ca, 0, sa), new V3(0, 1, 0), new V3(0, -1, 0) }, 400, 0);
+            Check(faces.Contains(faceN * 0.49), "just inside a face: inside");
+            Check(!faces.Contains(probe), "1 cm off a face: outside with the face's own plane");
+            Check(spread.PlaneCount == 400 && faces.PlaneCount > 400, "face directions added");
         }
 
         static void DoorwayCarve()

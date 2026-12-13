@@ -139,6 +139,11 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   the frame's inner outline, as a prism down to the frame's inner end, in a 4x4 grid of columns whose floors
   follow the hull's curve), and the box the inside hatch's door fills at rest (3 cm deeper). The hatch doors are
   never clipped, and a hatch prop's frame is not carved out of its own opening.
+- **The part's shape.** `ConvexBound`: half-spaces facing 400 spread directions plus the hull's own face
+  directions (flat faces get exact planes), each at the farthest hull point, 3 mm in. Interiors are clipped to it;
+  inside hatch doors are clipped where they rest (and, with `ivaHatchTrim`, kept behind their outside door's back
+  face), then swing clipped.
+- **Frames on curved hulls.** A frame's inner end never lies less than 1.5 cm below the hull where it starts.
 - **Which inside hatch.** A door takes the nearest FreeIVA hatch prop (`ivaHatch = auto`) unless another door on
   the part fits it better (the Mk1 pods' top hatch sits close to the side door).
 - **Plugs** (`plug = true`). The door carries a copy of the frame, 3 mm inside it, facing out: a cone from the hull

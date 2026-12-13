@@ -42,6 +42,9 @@ namespace SeamlessIVA.Core
         /// <summary>How far the inside hatch turns when the door is open (degrees; negative = into the cabin);
         /// NaN = the door's openAngle.</summary>
         public double IvaHatchAngle = double.NaN;
+        /// <summary>Draw the inside hatch's door without what of it stands through the shut outside door (off where
+        /// the outside door is only a ring round the hatch, which fills its middle).</summary>
+        public bool IvaHatchTrim = true;
 
         public static DoorConfig Read(Func<string, string> get)
         {
@@ -62,6 +65,7 @@ namespace SeamlessIVA.Core
             if ((s = get("ivaHatchDoor")) != null) c.IvaHatchDoor = s.Trim();
             if ((s = get("ivaHatchHinge")) != null) c.IvaHatchHinge = s.Trim().ToLowerInvariant();
             c.IvaHatchAngle = Num(get, "ivaHatchAngle", double.NaN);
+            if ((s = get("ivaHatchTrim")) != null) c.IvaHatchTrim = bool.Parse(s.Trim());
             if (!(c.IvaHatchHinge == "outer" || c.IvaHatchHinge == "left" || c.IvaHatchHinge == "right" || c.IvaHatchHinge == "top" || c.IvaHatchHinge == "bottom"))
                 throw new FormatException("ivaHatchHinge must be outer, left, right, top or bottom: '" + c.IvaHatchHinge + "'");
 

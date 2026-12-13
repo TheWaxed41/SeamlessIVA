@@ -1,5 +1,18 @@
 # SeamlessIVA changelog
 
+## 0.2.8
+
+- Mk1 pod top hatch: the door is the size of FreeIVA's hatch door inside, and they open together (the inside one
+  swung the other way).
+- The interior no longer shows through the hull when a door is open (the black lines round the Mk1 Lander Can
+  and the Mk1 pod). The trim to the part's shape now has a plane for each of the hull's flat faces, and stays 3 mm
+  inside it.
+- FreeIVA's hatch doors no longer stand out through their shut outside doors (Mk2 Inline Cockpit, Mk1 pod top).
+- Behind an inside hatch, the interior is cut away in the shape of FreeIVA's own opening, round or rounded, not a
+  box round it.
+- Mk1 Cockpit: the side door's frame no longer stands out of the hull at the door's sides, where the cockpit
+  curves away.
+
 ## 0.2.7
 
 - Mk1-3 top hatch: the door is exactly the size of FreeIVA's hatch door inside, and they open together.

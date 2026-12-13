@@ -361,7 +361,10 @@ namespace SeamlessIVA.Core
                 var bottom = new V2[ringN];
                 for (int k = 0; k < ringN; k++)
                     bottom[k] = inner == null ? ring[k] : RayHit(inner, innerMid, ring[k] - centre);
-                double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign : -shape.JambDepth * outSign;
+                // never above the hull where it starts (on a hull curving away from the door plane, a flat inner
+                // end can lie above the hull at the door's sides, and the frame would stand out of the part)
+                double Below(int k, double w) => (w - ringW[k]) * outSign > -0.015 ? ringW[k] - 0.015 * outSign : w;
+                double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign : Below(k, -shape.JambDepth * outSign);
                 for (int k = 0; k < ringN; k++)
                 {
                     int k1 = (k + 1) % ringN;
@@ -392,7 +395,7 @@ namespace SeamlessIVA.Core
                     if (!double.IsNaN(shape.PlugDepth))
                     {
                         double pd = shape.PlugDepth;
-                        plugW = k => -pd * outSign;
+                        plugW = k => Below(k, -pd * outSign);
                     }
                     for (int k = 0; k < ringN; k++)
                     {

@@ -164,6 +164,33 @@ namespace SeamlessIVA.Core
             return res;
         }
 
+        /// <summary>A prism in the door's coordinates: over the convex hull of <paramref name="pts"/> (u, v), from
+        /// <paramref name="wMin"/> to <paramref name="wMax"/> along the door's normal. Null with fewer than 3 points.</summary>
+        public static List<HalfSpace> Prism(DoorShape shape, List<V2> pts, double wMin, double wMax)
+        {
+            var hull = ConvexHull(pts);
+            if (hull.Count < 3) return null;
+            V3 n3 = shape.N;
+            V2 mid = new V2(0, 0);
+            foreach (var p in hull) mid = mid + p;
+            mid = mid * (1.0 / hull.Count);
+            V3 inside = shape.ToPart(mid.X, mid.Y, 0);
+            var res = new List<HalfSpace>();
+            for (int i = 0; i < hull.Count; i++)
+            {
+                var q = hull[(i + 1) % hull.Count];
+                V3 p1 = shape.ToPart(hull[i].X, hull[i].Y, 0), p2 = shape.ToPart(q.X, q.Y, 0);
+                V3 n = V3.Cross(p2 - p1, n3).Normalized(new V3(1, 0, 0));
+                double d = V3.Dot(n, p1);
+                if (V3.Dot(n, inside) > d) { n = -n; d = -d; }
+                res.Add(new HalfSpace(n, d));
+            }
+            double c0 = V3.Dot(n3, shape.Center);
+            res.Add(new HalfSpace(n3, c0 + wMax));
+            res.Add(new HalfSpace(-n3, -(c0 + wMin)));
+            return res;
+        }
+
         static List<V2> ConvexHull(List<V2> input)
         {
             var pts = new List<V2>(input);

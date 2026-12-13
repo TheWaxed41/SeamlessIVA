@@ -50,6 +50,23 @@ def import_props(spec):
                 if ob.animation_data:
                     ob.animation_data_clear()
             bpy.context.view_layer.update()
+            cut = swing.get("cut")
+            if cut and not os.environ.get("SIVA_NO_CUT"):
+                import bmesh
+                co, no = u2b(cut["point"]), u2b(cut["normal"])
+                for ob in new:
+                    if base_name(ob) != swing["door"] or ob.type != "MESH":
+                        continue
+                    for o in [ob] + [c for c in ob.children_recursive if c.type == "MESH"]:
+                        o.data = o.data.copy()
+                        inv = o.matrix_world.inverted()
+                        lco = inv @ co
+                        lno = (inv.to_3x3().transposed().inverted() @ no) if False else (o.matrix_world.to_3x3().transposed() @ no)
+                        bm = bmesh.new()
+                        bm.from_mesh(o.data)
+                        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=lco, plane_no=lno, clear_outer=True)
+                        bm.to_mesh(o.data)
+                        bm.free()
             for ob in new:
                 if base_name(ob) == swing["door"] and (ob.parent is None or base_name(ob.parent) != swing["door"]):
                     ob.matrix_world = u2b_matrix(swing["rot"]) @ ob.matrix_world

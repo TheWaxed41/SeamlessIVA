@@ -16,9 +16,14 @@ namespace SeamlessIVA.Core
         public int PlaneCount => dirs.Length;
 
         public ConvexBound(IEnumerable<V3> points, int directions = 400, double margin = 0.01)
+            : this(points, null, directions, margin) { }
+
+        /// <summary>With <paramref name="faces"/> (the surface's own outward face directions) as well: a flat face
+        /// then has a plane of its own, where evenly spread directions alone leave a tilted plane standing off it
+        /// (by centimetres across a wide face).</summary>
+        public ConvexBound(IEnumerable<V3> points, IList<V3> faces, int directions = 400, double margin = 0.01)
         {
-            dirs = new V3[directions];
-            reach = new double[directions];
+            var d = new List<V3>(directions + (faces?.Count ?? 0));
             // Fibonacci sphere
             double golden = Math.PI * (3 - Math.Sqrt(5));
             for (int i = 0; i < directions; i++)
@@ -26,21 +31,65 @@ namespace SeamlessIVA.Core
                 double y = 1 - 2 * (i + 0.5) / directions;
                 double r = Math.Sqrt(1 - y * y);
                 double a = golden * i;
-                dirs[i] = new V3(Math.Cos(a) * r, y, Math.Sin(a) * r);
-                reach[i] = double.MinValue;
+                d.Add(new V3(Math.Cos(a) * r, y, Math.Sin(a) * r));
             }
+            if (faces != null)
+                foreach (var f in faces)
+                {
+                    var n = f.Normalized(new V3(0, 0, 0));
+                    if (n.Length < 0.5) continue;
+                    bool near = false;
+                    for (int i = directions; i < d.Count && !near; i++) near = V3.Dot(d[i], n) > 0.9995;
+                    if (!near) d.Add(n);
+                }
+            dirs = d.ToArray();
+            reach = new double[dirs.Length];
+            for (int i = 0; i < dirs.Length; i++) reach[i] = double.MinValue;
             bool any = false;
             foreach (var p in points)
             {
                 any = true;
-                for (int i = 0; i < directions; i++)
+                for (int i = 0; i < dirs.Length; i++)
                 {
-                    double d = V3.Dot(p, dirs[i]);
-                    if (d > reach[i]) reach[i] = d;
+                    double dd = V3.Dot(p, dirs[i]);
+                    if (dd > reach[i]) reach[i] = dd;
                 }
             }
             if (!any) throw new ArgumentException("no points");
-            for (int i = 0; i < directions; i++) reach[i] += margin;
+            for (int i = 0; i < dirs.Length; i++) reach[i] += margin;
+        }
+
+        /// <summary>The outward directions of a mesh's faces (part space), biggest first, at most
+        /// <paramref name="max"/> of them, one per 2 degrees.</summary>
+        public static List<V3> FaceDirections(MeshData mesh, Affine toPart, int max = 300)
+        {
+            var pts = new V3[mesh.VertexCount];
+            V3 mid = new V3(0, 0, 0);
+            for (int i = 0; i < pts.Length; i++) { pts[i] = toPart.Point(mesh.Positions[i]); mid = mid + pts[i]; }
+            if (pts.Length > 0) mid = mid * (1.0 / pts.Length);
+            var faces = new List<KeyValuePair<double, V3>>();
+            foreach (var sub in mesh.Submeshes)
+                for (int t = 0; t + 2 < sub.Count; t += 3)
+                {
+                    V3 a = pts[sub[t]], b = pts[sub[t + 1]], c = pts[sub[t + 2]];
+                    var n = V3.Cross(b - a, c - a);
+                    double area = n.Length / 2;
+                    if (area < 1e-5) continue;
+                    n = n * (1 / (2 * area));
+                    // outward: away from the mesh's middle
+                    if (V3.Dot(n, (a + b + c) * (1.0 / 3) - mid) < 0) n = -n;
+                    faces.Add(new KeyValuePair<double, V3>(area, n));
+                }
+            faces.Sort((x, y) => y.Key.CompareTo(x.Key));
+            var res = new List<V3>();
+            foreach (var f in faces)
+            {
+                if (res.Count >= max) break;
+                bool near = false;
+                foreach (var r in res) if (V3.Dot(r, f.Value) > 0.9994) { near = true; break; }
+                if (!near) res.Add(f.Value);
+            }
+            return res;
         }
 
         public bool Contains(V3 p)
