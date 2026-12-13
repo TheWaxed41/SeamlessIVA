@@ -374,6 +374,9 @@ namespace SeamlessIVA.Core
                     V3 bot1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, BottomW(k1));
                     V3 n0 = InwardAt(k), n1 = InwardAt(k1);
                     Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, n0, n1, (n0 + n1) * 0.5);
+                    // and its back: the interior is cut away behind the frame (out of the doorway), and from the
+                    // cabin the frame closes that off
+                    Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, -n0, -n1, -(n0 + n1) * 0.5);
                 }
                 if (shape.Plug) addPlug = () =>
                 {
@@ -406,6 +409,7 @@ namespace SeamlessIVA.Core
                         V3 bot0 = shape.ToPart(plugBottom[k].X, plugBottom[k].Y, plugW(k)) + n0 * inset;
                         V3 bot1 = shape.ToPart(plugBottom[k1].X, plugBottom[k1].Y, plugW(k1)) + n1 * inset;
                         Quad(leaf, plainSubmesh, top0, top1, bot1, bot0, -n0, -n1, -(n0 + n1) * 0.5);
+                        Quad(leaf, plainSubmesh, top0, top1, bot1, bot0, n0, n1, (n0 + n1) * 0.5);
                     }
                 };
             }
@@ -606,7 +610,7 @@ namespace SeamlessIVA.Core
         }
 
         /// <summary>Where the ray from <paramref name="from"/> along <paramref name="dir"/> leaves a convex outline.</summary>
-        static V2 RayHit(List<V2> ccw, V2 from, V2 dir)
+        internal static V2 RayHit(List<V2> ccw, V2 from, V2 dir)
         {
             double best = double.MaxValue;
             if (dir.Length < 1e-12) return from;

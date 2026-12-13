@@ -147,11 +147,10 @@ namespace SeamlessIVA
             Matrix4x4 toWorld = InternalToWorld();
             // keeping the interior inside: each door's doorway is taken out of it, but never the doors' own pieces
             // (the hatches that swing with them), which open out through it
-            var doorways = new List<KeyValuePair<ModuleSeamlessDoor, List<HalfSpace>>>();
+            var doorways = new List<KeyValuePair<ModuleSeamlessDoor, Region>>();
             var hatches = new HashSet<Transform>();   // the hatches' doors: clipped to the hull only, at rest
             var hatchOwner = new Dictionary<Transform, ModuleSeamlessDoor>();
-            var hatchProps = new HashSet<Transform>(); // the rest of those props: not cleared from their own opening
-            var openings = new HashSet<List<HalfSpace>>();
+            var openings = new HashSet<Region>();
             foreach (var d in ModuleSeamlessDoor.All)
             {
                 if (d.part != Part || d.ModelRoot == null || d.Config == null) continue;
@@ -160,16 +159,14 @@ namespace SeamlessIVA
                 {
                     hatches.Add(h);
                     hatchOwner[h] = d;
-                    var prop = h.GetComponentInParent<InternalProp>();
-                    if (prop != null) hatchProps.Add(prop.transform);
                 }
                 if (keep)
                 {
-                    foreach (var piece in d.Doorway()) doorways.Add(new KeyValuePair<ModuleSeamlessDoor, List<HalfSpace>>(d, piece));
+                    doorways.Add(new KeyValuePair<ModuleSeamlessDoor, Region>(d, d.Doorway()));
                     var opening = d.HatchOpening(model);
                     if (opening != null)
                     {
-                        doorways.Add(new KeyValuePair<ModuleSeamlessDoor, List<HalfSpace>>(d, opening));
+                        doorways.Add(new KeyValuePair<ModuleSeamlessDoor, Region>(d, opening));
                         openings.Add(opening);
                     }
                 }
@@ -203,10 +200,9 @@ namespace SeamlessIVA
                                 // and out of its own outside door (it swings with it as one thick door)
                                 var owner = hatchOwner[hatch];
                                 var toOwner = MeshBridge.ToAffine(owner.ModelRoot.worldToLocalMatrix * toWorld * rest);
-                                foreach (var piece in owner.Config.IvaHatchTrim ? owner.LeafSpace() : new List<List<HalfSpace>>())
+                                if (owner.Config.IvaHatchTrim && clippedHatch != null)
                                 {
-                                    if (clippedHatch == null) break;
-                                    clippedHatch = Carve.Without(clippedHatch, toOwner, piece, out int lc);
+                                    clippedHatch = Carve.Without(clippedHatch, toOwner, owner.LeafSpace(), out int lc);
                                     hn += lc;
                                 }
                                 ht = clippedHatch == null ? null : hn == 0 ? mesh : MeshBridge.ToMesh(clippedHatch, mesh.name + " (inside the hull)");
@@ -227,11 +223,12 @@ namespace SeamlessIVA
                             var toBound = MeshBridge.ToAffine(door.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
                             var data = MeshBridge.FromMesh(mesh);
                             var clipped = door.Bound.Clip(data, toBound, out int n);
-                            bool inHatchProp = Under(r.transform, hatchProps);
+                            // FreeIVA cuts only the shell with its cutouts, never the props (a seat over a floor hatch)
+                            bool inProp = r.GetComponentInParent<InternalProp>() != null;
                             foreach (var dw in doorways)
                             {
                                 if (clipped == null) break;
-                                if (inHatchProp && openings.Contains(dw.Value)) continue;
+                                if (inProp && openings.Contains(dw.Value)) continue;
                                 var toDoor = MeshBridge.ToAffine(dw.Key.ModelRoot.worldToLocalMatrix * toWorld * r.transform.localToWorldMatrix);
                                 clipped = Carve.Without(clipped, toDoor, dw.Value, out int c);
                                 n += c;
@@ -261,14 +258,6 @@ namespace SeamlessIVA
             for (var x = t; x != null && x != model.transform; x = x.parent)
                 if (roots.Contains(x)) return x;
             return null;
-        }
-
-        bool Under(Transform t, HashSet<Transform> roots)
-        {
-            if (roots.Count == 0) return false;
-            for (var x = t; x != null && x != model.transform; x = x.parent)
-                if (roots.Contains(x)) return true;
-            return false;
         }
 
         /// <summary>Active, counting only the objects below the interior (an editor interior is itself inactive).</summary>

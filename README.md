@@ -143,6 +143,14 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   directions (flat faces get exact planes), each at the farthest hull point, 3 mm in. Interiors are clipped to it;
   inside hatch doors are clipped where they rest (and, with `ivaHatchTrim`, kept behind their outside door's back
   face), then swing clipped.
+- **Doorway carve.** `Carve.Lining` gives a `Region`: a convex column split into cells (a fan of rays from the
+  doorway's middle), each with a floor plane through the frame's points. Cells partition the column, so one pass
+  over a triangle clips it to the column, then into each cell. Subtracting overlapping convex pieces one after
+  another multiplied the fragments exponentially. The hatch opening is FreeIVA's cutout (from the prop's prefab in
+  flight, where FreeIVA has destroyed it), applied to the shell only. Frames are two-sided.
+- **Preview trim.** `tools/preview` writes the game's bound, doorway and door-space planes, and
+  `tools/blender/ivatrim.py` applies them to the interior and props as `InteriorView` does (`SIVA_NO_TRIM=1` and
+  `SIVA_KEEP=0` to compare).
 - **Frames on curved hulls.** A frame's inner end never lies less than 1.5 cm below the hull where it starts.
 - **Which inside hatch.** A door takes the nearest FreeIVA hatch prop (`ivaHatch = auto`) unless another door on
   the part fits it better (the Mk1 pods' top hatch sits close to the side door).

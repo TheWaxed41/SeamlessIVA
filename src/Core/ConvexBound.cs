@@ -101,6 +101,14 @@ namespace SeamlessIVA.Core
 
         /// <summary>The mesh clipped to the shape (<paramref name="meshToBound"/>: the mesh's coordinates into the
         /// shape's). Returns the mesh itself when nothing pokes out, null when nothing is left.</summary>
+        /// <summary>The bound as half-spaces (inside: n . p &lt;= d).</summary>
+        public List<HalfSpace> Planes()
+        {
+            var res = new List<HalfSpace>(dirs.Length);
+            for (int i = 0; i < dirs.Length; i++) res.Add(new HalfSpace(dirs[i], reach[i]));
+            return res;
+        }
+
         public MeshData Clip(MeshData mesh, Affine meshToBound, out int trianglesClipped)
         {
             trianglesClipped = 0;

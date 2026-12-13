@@ -355,7 +355,7 @@ def main():
         print(r.stdout[-3000:], r.stderr[-3000:])
         sys.exit("render failed")
     for line in r.stdout.splitlines():
-        if line.startswith(("SWING", "prop not imported")):
+        if line.startswith(("SWING", "prop not imported", "interior trimmed", "Traceback", "Error")) or "Error:" in line:
             print(line[:400])
     print("render:", png)
 

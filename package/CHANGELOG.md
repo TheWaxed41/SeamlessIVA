@@ -1,5 +1,20 @@
 # SeamlessIVA changelog
 
+## 0.2.9
+
+- No more square holes in the interior round doors (in flight). FreeIVA throws its hatch cutout away once it has
+  cut the cabin with it, so the opening fell back to a box. It now comes from the prop's original, and only the
+  cabin's shell is cut by it, never the props (a seat over the cupola's floor hatch).
+- The doorway is cut out of the interior in the frame's own shape: straight in, or tapering to the inside hatch
+  (cupola, lander cans), following the hull's curve. Before, it was a column as wide as the outside door (the gap
+  in the cupola's floor).
+- Door frames (and the cupola's and Mk1 Lander Can's cones) are two-sided. From the cabin you see the frame's
+  back where the interior is cut away, not the outside through it.
+- Mk1 Cockpit: FreeIVA's curved hatch door is trimmed to the outside door's own curve, not to boxes under it (it
+  was cut to pieces).
+- With "keep the IVA inside" on, those cuts were what showed. Black lines on the hull should be gone with them:
+  cracks at a door's seam now show the frame, not the outside behind it.
+
 ## 0.2.8
 
 - Mk1 pod top hatch: the door is the size of FreeIVA's hatch door inside, and they open together (the inside one

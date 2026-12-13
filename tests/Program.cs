@@ -35,7 +35,7 @@ namespace SeamlessIVA.Tests
             SideOnFaces();
             LoftedFrame();
             TwoDoorsInOneHull();
-            DoorwayCarve();
+            LiningCarve();
             BoundFlatFaces();
             ShellNearHullOnly();
             BoundTests();
@@ -293,38 +293,45 @@ namespace SeamlessIVA.Tests
             Check(spread.PlaneCount == 400 && faces.PlaneCount > 400, "face directions added");
         }
 
-        static void DoorwayCarve()
+        static void LiningCarve()
         {
-            // a sheet across a 0.4 m doorway (door facing -z, so w = -z): the doorway's square is taken out of it
+            // a frame from a 0.4 m square hole to a 0.2 m square 0.2 m in (door facing -z, so w = -z)
             var shape = Square(0.2);
-            var region = Carve.Doorway(shape, (u, v) => -0.1);
-            var sheet = Grid(2, 7); // cells not lined up with the doorway, so triangles are cut
-            int cut = 0;
-            MeshData r = sheet;
-            foreach (var piece in region) { r = Carve.Without(r, Affine.Identity, piece, out int c); cut += c; }
-            Check(r != null && cut > 0, "doorway carved");
-            if (r == null) return;
-            Near(MeshArea(r), MeshArea(sheet) - 0.16, 1e-6, "area less the doorway");
-            // a sheet beyond the frame's inner end (inside the part, 0.2 m in) stays whole
-            var deep = Grid(2, 7);
-            for (int i = 0; i < deep.Positions.Count; i++) deep.Positions[i] = deep.Positions[i] + new V3(0, 0, 0.2);
-            int cut2 = 0;
-            MeshData r2 = deep;
-            foreach (var piece in region) { r2 = Carve.Without(r2, Affine.Identity, piece, out int c); cut2 += c; }
-            Check(ReferenceEquals(r2, deep) && cut2 == 0, "past the inner end: untouched");
-            // a frame's inner outline wider than the hole widens the doorway
-            shape.JambInner = new List<V2> { new V2(-0.3, -0.2), new V2(0.3, -0.2), new V2(0.3, 0.2), new V2(-0.3, 0.2) };
-            MeshData r3 = Grid(2, 7);
-            foreach (var piece in Carve.Doorway(shape, (u, v) => -0.1)) r3 = Carve.Without(r3, Affine.Identity, piece, out _);
-            Near(MeshArea(r3), MeshArea(sheet) - 0.24, 1e-6, "doorway takes in the inner outline");
-            // a floor that rises off to one side (a curved hull): a sheet 0.15 m in is carved only where the floor
-            // is deeper than it (u < -0.1: floor -0.2)
+            shape.JambInner = new List<V2> { new V2(-0.1, -0.1), new V2(0.1, -0.1), new V2(0.1, 0.1), new V2(-0.1, 0.1) };
+            var region = Carve.Lining(shape, (u, v) => 0, 0.2, 0);
+            int tris = 0;
+            MeshData Carved(double z)
+            {
+                var sheet = Grid(2, 7); // cells not lined up with the doorway, so triangles are cut
+                for (int i = 0; i < sheet.Positions.Count; i++) sheet.Positions[i] = sheet.Positions[i] + new V3(0, 0, z);
+                var r = Carve.Without(sheet, Affine.Identity, region, out _);
+                tris = r?.TriangleCount ?? 0;
+                return r;
+            }
+            double full = MeshArea(Grid(2, 7));
+            // half way in, the frame is 0.3 m across: only that is taken (a column over the hole took 0.4 m)
+            Near(MeshArea(Carved(0.1)), full - 0.09, 1e-6, "lining: half way in");
+            Check(tris < 2000, "lining: pieces don't multiply (" + tris + " triangles)");
+            Near(MeshArea(Carved(0.19)), full - 0.21 * 0.21, 1e-6, "lining: near its inner end");
+            var past = Grid(2, 7);
+            for (int i = 0; i < past.Positions.Count; i++) past.Positions[i] = past.Positions[i] + new V3(0, 0, 0.25);
+            Check(ReferenceEquals(Carve.Without(past, Affine.Identity, region, out int pc), past) && pc == 0, "lining: past its inner end untouched");
+            // straight in: the hole's own square, to its depth
             shape.JambInner = null;
-            var mid = Grid(2, 7);
-            for (int i = 0; i < mid.Positions.Count; i++) mid.Positions[i] = mid.Positions[i] + new V3(0, 0, 0.15);
-            MeshData r4 = mid;
-            foreach (var piece in Carve.Doorway(shape, (u, v) => u < -0.1 ? -0.2 : -0.05)) r4 = Carve.Without(r4, Affine.Identity, piece, out _);
-            Near(MeshArea(r4), MeshArea(mid) - 0.4 * 0.1, 1e-6, "a curved floor: only the deep cells");
+            region = Carve.Lining(shape, (u, v) => 0, 0.2, 0);
+            Near(MeshArea(Carved(0.15)), full - 0.16, 1e-6, "straight lining");
+            Near(MeshArea(Carved(-0.05)), full - 0.16, 1e-6, "straight lining: outside the surface too");
+            // following a hull that falls away to the sides (w = -u^2), 5 cm deep: a sheet at w = -0.1 is below the
+            // floor everywhere in the 0.4 m door (u^2 + 0.05 < 0.1 for |u| <= 0.2)
+            region = Carve.Lining(shape, (u, v) => -u * u, 0.05, 0);
+            Near(MeshArea(Carved(0.1)), full, 1e-9, "curved hull: nothing below the floor taken");
+            // at w = -0.06, the floor is deeper only where u^2 > 0.01: |u| > 0.1, two strips 0.1 x 0.4 (to the floor
+            // pieces' error)
+            Near(MeshArea(Carved(0.06)), full - 0.08, 4e-3, "curved hull: only where the floor is deeper");
+            // a convex prism: all of it
+            var box = Region.Convex(Carve.Prism(Square(0.2), new List<V2> { new V2(-0.2, -0.2), new V2(0.2, -0.2), new V2(0.2, 0.2), new V2(-0.2, 0.2) }, -0.3, 0.3));
+            region = box;
+            Near(MeshArea(Carved(0)), full - 0.16, 1e-6, "prism region");
         }
 
         static void LoftedFrame()
@@ -486,8 +493,8 @@ namespace SeamlessIVA.Tests
             Check(FacingArea(r.Hull, new V3(0, 0, 1), int.MaxValue) < 1e-12, "hull winding kept");
             // back face: same area, facing +z, 3 cm behind
             Near(Area3(r.Leaf) - leafFront, 0.49 + 4 * 0.7 * 0.03, 1e-6, "leaf back + edge area");
-            // frame: 4 walls 0.7 x (0.12 + 0.002)
-            Near(Area3(r.Jamb), 4 * 0.7 * 0.119, 1e-6, "jamb area");
+            // frame: 4 walls 0.7 x (0.12 + 0.002), two-sided
+            Near(Area3(r.Jamb), 2 * 4 * 0.7 * 0.119, 1e-6, "jamb area");
             Check(JambFacesInward(r.Jamb), "jamb faces the hole's middle");
             // hinge along the left edge (x = -0.35), and turning by +angle moves the door to -z (outwards)
             Near(r.HingePoint.X, -0.35, 1e-6, "hinge x");
@@ -497,6 +504,7 @@ namespace SeamlessIVA.Tests
             Check(r.TrianglesCut > 0, "triangles were cut");
         }
 
+        // the frame is two-sided: each quad (two triangles) facing the hole's middle, then its back facing away
         static bool JambFacesInward(MeshData jamb)
         {
             foreach (var t in jamb.Submeshes)
@@ -506,7 +514,8 @@ namespace SeamlessIVA.Tests
                     var n = V3.Cross(b - a, c - a);
                     var centre = (a + b + c) * (1.0 / 3);
                     var toMiddle = new V3(-centre.X, -centre.Y, 0);
-                    if (V3.Dot(n, toMiddle) <= 0) return false;
+                    bool front = (i / 3) % 4 < 2;
+                    if ((V3.Dot(n, toMiddle) > 0) != front) return false;
                 }
             return true;
         }

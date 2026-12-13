@@ -5,6 +5,9 @@ import math
 import sys
 
 import bpy
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import ivatrim
 import mathutils
 
 
@@ -23,7 +26,7 @@ def base_name(ob):
     return ob.name.split(".")[0].split("\u2227")[0]
 
 
-def import_props(spec):
+def import_props(spec, trim=None):
     """The interior's props, each placed as the game places it, and the inside hatch turned with the door."""
     swing = spec.get("swing")
     for pr in spec.get("props") or []:
@@ -34,6 +37,10 @@ def import_props(spec):
             print("prop not imported:", pr["mu"], e)
             continue
         new = [o for o in bpy.data.objects if o not in before]
+        for ob in new:
+            ob["siva_iva"] = True
+            if swing and pr.get("prop") == swing["prop"]:
+                ob["siva_hprop"] = True
         place = u2b_matrix(pr["m"])
         for ob in new:
             low = ob.name.lower()
@@ -50,7 +57,17 @@ def import_props(spec):
                 if ob.animation_data:
                     ob.animation_data_clear()
             bpy.context.view_layer.update()
-            cut = swing.get("cut")
+            if trim and not os.environ.get("SIVA_NO_TRIM"):
+                # as the game draws it: clipped to the hull and out of the shut door's space where it rests
+                for ob in new:
+                    if base_name(ob) != swing["door"]:
+                        continue
+                    for o in [ob] + list(ob.children_recursive):
+                        o["siva_hatch"] = True
+                        if o.type == "MESH" and not o.hide_render:
+                            o.data = o.data.copy()
+                            ivatrim.trim_object(o, trim["bound"], [trim.get("leaf")])
+            cut = swing.get("cut") if not trim else None
             if cut and not os.environ.get("SIVA_NO_CUT"):
                 import bmesh
                 co, no = u2b(cut["point"]), u2b(cut["normal"])
@@ -123,6 +140,9 @@ def main():
         bpy.ops.import_object.ksp_mu(filepath=path)
         new = [o for o in bpy.data.objects if o not in before]
         for ob in new:
+            if iva:
+                ob["siva_iva"] = True
+                ob["siva_shell"] = True
             if ob.parent is None:
                 ob.location = (0, 0, 0)
                 ob.rotation_mode = "QUATERNION"
@@ -139,9 +159,31 @@ def main():
             if iva and spec.get("hideIvaProps") and ob.type == "MESH" and base not in spec["hide"]:
                 ob.hide_render = True
     bpy.context.view_layer.update()
-    import_props(spec)
-
     result = json.load(open(spec["result"])) if spec["result"] else {"pieces": []}
+    trim = result.get("trim")
+    import_props(spec, trim)
+    if trim and not os.environ.get("SIVA_NO_TRIM"):
+        keep = os.environ.get("SIVA_KEEP", "1") == "1"
+        opening = None
+        frame = result["frame"]
+        for ob in bpy.data.objects:
+            if ob.get("siva_hprop") and ob.type == "MESH" and base_name(ob).lower().startswith("cutout"):
+                M = ob.matrix_world
+                pts = [ivatrim.to_door(frame, ivatrim.b2u(M @ v.co)) for v in ob.data.vertices]
+                if pts:
+                    opening = ivatrim.prism(frame, [(p[0], p[1]) for p in pts], min(p[2] for p in pts), max(p[2] for p in pts))
+                    break
+        changed = 0
+        for ob in list(bpy.data.objects):
+            if ob.type != "MESH" or ob.hide_render or not ob.get("siva_iva") or ob.get("siva_hatch"):
+                continue
+            regions = [trim["doorway"]] + ([opening] if opening and ob.get("siva_shell") else []) if keep else []
+            ob.data = ob.data.copy()
+            n, left = ivatrim.trim_object(ob, trim["bound"], regions)
+            changed += n
+            if not left:
+                ob.hide_render = True
+        print(f"interior trimmed: {changed} triangles cut" + (", opening from FreeIVA's cutout" if opening else ""))
     for piece in result["pieces"]:
         if spec.get("noHull") and not piece["iva"]:
             continue

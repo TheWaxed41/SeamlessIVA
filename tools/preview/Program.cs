@@ -30,6 +30,7 @@ static class Program
         V3? hingeA = null, hingeB = null;
         int status = 0;
         SurfaceMap skin = null;
+        string trimJson = "null";
         foreach (var group in new[] { "meshes", "ivaMeshes" })
         {
             if (!job.TryGetProperty(group, out var list)) continue;
@@ -49,6 +50,21 @@ static class Program
                 }
                 if (!iva && hingeA == null)
                 {
+                    // what the game trims the interior with (InteriorView): the hull's bound, the doorway, the space
+                    // the shut door takes (for the inside hatch's door)
+                    var pts = new List<V3>();
+                    foreach (var p in mesh.Positions) pts.Add(toPart.Point(p));
+                    var bound = new ConvexBound(pts, ConvexBound.FaceDirections(mesh, toPart), 400, -0.003);
+                    var sk = r.Skin;
+                    Func<double, double, double> top = (u, v) => sk != null ? sk.W(u, v) : 0;
+                    var shape = cfg.Shape;
+                    double depth = cfg.IvaMeshes.Count > 0 ? Math.Min(shape.JambDepth, cfg.IvaShape.DepthIn) : shape.JambDepth;
+                    var doorway = Carve.Lining(shape, top, depth, 0.003);
+                    var plain = new DoorShape { Outline = shape.Outline, Center = shape.Center, Normal = shape.Normal, Up = shape.Up };
+                    var leafSpace = cfg.IvaHatchTrim
+                        ? Carve.Lining(shape.JambInner == null ? shape : plain, top, Math.Max(shape.LeafThickness, 0.005) + 0.002, 0, 4) : null;
+                    trimJson = "{\"bound\":" + Planes(bound.Planes()) + ",\"doorway\":" + RegionJson(doorway) + ",\"leaf\":" +
+                               (leafSpace != null ? RegionJson(leafSpace) : "null") + "}";
                     hingeA = r.HingePartA; hingeB = r.HingePartB; skin = r.Skin;
                     hingeJson = "{\"point\":" + P3(toPart.Point(r.HingePoint)) + ",\"axis\":" + P3(toPart.Vector(r.HingeAxis).Normalized()) + "}";
                 }
@@ -61,7 +77,7 @@ static class Program
                 if (r.Jamb != null) Piece(sb, ref first, name + "_frame", iva, r.Jamb, toPart);
             }
         }
-        sb.Append("],\"hinge\":").Append(hingeJson).Append('}');
+        sb.Append("],\"hinge\":").Append(hingeJson).Append(",\"trim\":").Append(trimJson).Append('}');
         File.WriteAllText(args[1], sb.ToString());
         return status;
     }
@@ -131,6 +147,25 @@ static class Program
         }
         sb.Append("]}");
     }
+
+    static string Planes(IEnumerable<HalfSpace> planes)
+    {
+        var parts = new List<string>();
+        foreach (var h in planes) parts.Add(Plane(h));
+        return "[" + string.Join(",", parts) + "]";
+    }
+
+    static string RegionJson(Region r)
+    {
+        var cells = new List<string>();
+        foreach (var c in r.Cells)
+            cells.Add("{\"sides\":" + Planes(c.Sides) + ",\"floor\":" + (c.Floor.HasValue ? Plane(c.Floor.Value) : "null") + "}");
+        return "{\"column\":" + Planes(r.Column) + ",\"cells\":[" + string.Join(",", cells) + "]}";
+    }
+
+    static string Plane(HalfSpace h) => "[" + F6(h.N.X) + "," + F6(h.N.Y) + "," + F6(h.N.Z) + "," + F6(h.D) + "]";
+
+    static string F6(double v) => v.ToString("0.#######", CultureInfo.InvariantCulture);
 
     static string Pts(List<V2> pts)
     {
