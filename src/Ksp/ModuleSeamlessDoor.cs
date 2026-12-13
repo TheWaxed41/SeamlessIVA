@@ -405,7 +405,6 @@ namespace SeamlessIVA
                 InteriorView.ShellVersion++;
             }
             foreach (var name in Config.IvaClear) ClearShell(name, internalName, partToDoor * internalToPart);
-            if (Config.IvaPanelName.Length > 0) FitPanel(internalName, partToDoor * internalToPart);
         }
 
         /// <summary>Cuts the door's outline out of an interior mesh to ivaClearDepth and drops what was cut.</summary>
@@ -445,47 +444,6 @@ namespace SeamlessIVA
             }
             if (cut.Problem != null) return;
             mf.sharedMesh = cut.Hull;
-            InteriorView.ShellVersion++;
-        }
-
-        /// <summary>Fits an interior panel into the wall it covers (<see cref="IvaPanel"/>).</summary>
-        void FitPanel(string internalName, Matrix4x4 internalToDoor)
-        {
-            Transform t = shellFor.FindModelTransform(Config.IvaPanelName), l = shellFor.FindModelTransform(Config.IvaPanelLike);
-            var mf = t != null ? t.GetComponent<MeshFilter>() : null;
-            var mr = t != null ? t.GetComponent<MeshRenderer>() : null;
-            var lf = l != null ? l.GetComponent<MeshFilter>() : null;
-            var lr = l != null ? l.GetComponent<MeshRenderer>() : null;
-            if (mf == null || mr == null || lf == null || lr == null || mf.sharedMesh == null || lf.sharedMesh == null)
-            {
-                WarnOnce(Key("ivaPanel"), $"{part.partInfo.name} door '{doorName}': panel '{Config.IvaPanelName}' or wall '{Config.IvaPanelLike}' not found in '{internalName}'");
-                return;
-            }
-            if (mf.sharedMesh.name.EndsWith(" fitted", StringComparison.Ordinal)) return;
-            string key = Key("ivaPanel:" + internalName + ":" + mf.sharedMesh.vertexCount);
-            if (!cache.TryGetValue(key, out var fit))
-            {
-                if (!mf.sharedMesh.isReadable || !lf.sharedMesh.isReadable)
-                {
-                    fit = new CutMeshes { Problem = "panel or wall mesh not readable" };
-                }
-                else
-                {
-                    var panelToDoor = MeshBridge.ToAffine(internalToDoor * shellFor.transform.worldToLocalMatrix * t.localToWorldMatrix);
-                    var likeToDoor = MeshBridge.ToAffine(internalToDoor * shellFor.transform.worldToLocalMatrix * l.localToWorldMatrix);
-                    var m = IvaPanel.Fit(MeshBridge.FromMesh(mf.sharedMesh), panelToDoor, MeshBridge.FromMesh(lf.sharedMesh), likeToDoor,
-                                         Config.Shape, Config.IvaPanelShift, out int matched);
-                    fit = new CutMeshes { Hull = MeshBridge.ToMesh(m, key + " fitted") };
-                    Log.Info($"fitted {key}: {matched} of {m.VertexCount} vertices on the wall's texture");
-                }
-                cache[key] = fit;
-                if (fit.Problem != null) Log.Warn($"{part.partInfo.name} door '{doorName}' (panel): {fit.Problem}");
-            }
-            if (fit.Problem != null) return;
-            mf.sharedMesh = fit.Hull;
-            var mats = new Material[Math.Max(1, fit.Hull.subMeshCount)];
-            for (int i = 0; i < mats.Length; i++) mats[i] = lr.sharedMaterial;
-            mr.sharedMaterials = mats;
             InteriorView.ShellVersion++;
         }
 

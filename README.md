@@ -183,10 +183,13 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   points to texture pixels.
 - **Interior fixes at load** (no stock interior is shipped). `ivaClear = mesh, ...` cuts the door's outline out
   of interior meshes to `ivaClearDepth` (default 0.15 m) and drops what it cut, nothing swinging (the Mk3 Cockpit's
-  own door frame behind FreeIVA's ring). `ivaPanel = name`, `ivaPanelLike = wall`, `ivaPanelShift = m` moves a
-  panel along the door's normal and gives it the wall's material, each vertex taking the uv the wall's nearest
-  coplanar triangle has there, extrapolated where the wall was cut away (`Core/IvaPanel.cs`; FreeIVA's plate round
-  the Mk3 Cockpit's rear hatch). Both run in `ModuleSeamlessDoor.CutShell`, so IVA and the outside view see them.
+  own door frame behind FreeIVA's ring; the Mk1 Cockpit's wall across its side doorway). It runs in
+  `ModuleSeamlessDoor.CutShell`, so IVA and the outside view see it. (0.2.14's `ivaPanel`, re-texturing a panel
+  from a wall's uvs, was removed in 0.2.15: the uvs came out scrambled in game.)
+- **Inside hatches fitted to the doors** by ModuleManager patches to the interior (`@INTERNAL[...]
+  { @PROP[hatch] { @position, @scale } }`, in the part's door cfg), when FreeIVA's hatch is not the painted door's
+  size or place (Mk1 Cockpit). The leaf's door-plane extent is fitted to the outline per axis; a `jambInner`
+  traced from the prop's frame is scaled with it. The preview's `ivaprops` reads this repo's `configs/` too.
   The preview applies FreeIVA's `DeleteInternalObject` too (the Mk3's Object001, a closed door, hid the problem).
 - **Editor hulls off** (`editorHideHulls`). In the editor, crewed parts with doors hide their own renderers and show
   their interiors alone (no lining), to look for gaps.

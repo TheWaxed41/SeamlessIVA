@@ -117,16 +117,6 @@ static class Program
                 Console.WriteLine(r.Ok ? $"cleared IVA {name}: {r.TrianglesCut} triangles cut, {r.Leaf.TriangleCount} dropped" : $"IVA {name} (clear): {r.Problem}");
                 if (r.Ok) Piece(sb, ref first, name + "_hull", true, r.Hull, toPart);
             }
-        if (job.TryGetProperty("ivaPanel", out var panel))
-        {
-            var pm = panel.GetProperty("panel");
-            var lm = panel.GetProperty("like");
-            var p2 = ReadAffine(pm.GetProperty("meshToPart"));
-            var fitted = IvaPanel.Fit(ReadMesh(pm), p2, ReadMesh(lm), ReadAffine(lm.GetProperty("meshToPart")), cfg.Shape, cfg.IvaPanelShift, out int matched);
-            Console.WriteLine($"panel {pm.GetProperty("name").GetString()}: {matched} of {fitted.VertexCount} vertices on the wall's texture");
-            // named for the wall, whose material it takes
-            Piece(sb, ref first, lm.GetProperty("name").GetString() + "_panel", true, fitted, p2);
-        }
         sb.Append("],\"hinge\":").Append(hingeJson).Append(",\"trim\":").Append(trimJson).Append('}');
         File.WriteAllText(args[1], sb.ToString());
         return status;

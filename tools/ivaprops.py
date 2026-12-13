@@ -51,6 +51,12 @@ def _cfgs(assets):
                         out.append((f, kspcfg.load(f)))
                     except Exception:
                         pass
+        # this mod's own patches to interiors (applied after FreeIVA's), so the preview shows them
+        for f in sorted((Path(__file__).resolve().parent.parent / "configs").rglob("*.cfg")):
+            try:
+                out.append((f, kspcfg.load(f)))
+            except Exception:
+                pass
         _cache["cfgs"] = out
     return _cache["cfgs"]
 
@@ -150,7 +156,7 @@ def props(assets, internal):
     extra = []
     # FreeIVA's patches, in file order: by name, by model path, or by a FreeIva_InternalModel tag set earlier
     for f, root in _cfgs(assets):
-        if "FreeIva" not in f.parts:
+        if "FreeIva" not in f.parts and "configs" not in f.parts:
             continue
         for n in root.nodes:
             if not n.name.startswith("@INTERNAL"):

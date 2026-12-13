@@ -1,13 +1,23 @@
 # SeamlessIVA changelog
 
+## 0.2.15
+
+- Mk3 Cockpit, rear hatch: the plate FreeIVA puts round it is back as FreeIVA has it. 0.2.14's re-texturing
+  gave it scrambled patches of the interior's texture in game.
+- Mk1 Cockpit: both hatches inside are the size and place of the doors painted on the hull. The curved side one
+  was 0.60 x 0.49 m and 2-4 cm off the 0.56 x 0.45 m door; the rear one 0.50 x 0.62 m against 0.48 x 0.59 m.
+  They are moved and scaled by a ModuleManager patch to the interior.
+- Mk1 Cockpit, side door: the interior's wall no longer shows as a strip down one side of the open doorway; the
+  door's outline is cleared out of it.
+
 ## 0.2.14
 
 - Mk3 Cockpit, side doors: the black border inside FreeIVA's hatch ring is gone. It was the interior's own door
   frame, 8 cm in, with a rectangular hole; the doorway is now cleared through it.
 - Mk3 Cockpit, rear hatch: the plate FreeIVA puts round it sits just behind the wall and takes the wall's texture.
-  It stood 6 mm out and was flat grey.
+  It stood 6 mm out and was flat grey. (Taken back in 0.2.15: the texture came out scrambled in game.)
 - Fixes to interiors are made as the interior loads (no interior file is shipped): `ivaClear` cuts the door's
-  outline out of interior meshes, `ivaPanel` fits a panel into the wall it covers.
+  outline out of interior meshes, `ivaPanel` fits a panel into the wall it covers (removed in 0.2.15).
 
 ## 0.2.13
 

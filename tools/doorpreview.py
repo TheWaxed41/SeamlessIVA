@@ -319,16 +319,6 @@ def main():
     iva_clear = [x.strip() for x in door.get("ivaClear", "").split(",") if x.strip()]
     if a.iva and iva_clear:
         job["ivaClear"] = export(a.iva, iva_clear, IVA_PLACEMENT)
-    panel = door.get("ivaPanel", "").strip()
-    if a.iva and panel and a.assets and a.internal:
-        # the panel is in the interior's model or one FreeIVA adds; the wall in the interior's model
-        _, extra, _ = ivaprops.props(a.assets, a.internal)
-        for mu in [a.iva] + [str(e) for e in extra]:
-            got = export(mu, [panel], IVA_PLACEMENT)
-            if got:
-                job["ivaPanel"] = {"panel": got[0], "like": export(a.iva, [door.get("ivaPanelLike", "").strip()], IVA_PLACEMENT)[0]}
-                break
-
     out_dir = ROOT / "build" / "preview"
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = Path(a.cfg).stem + "_" + door.get("doorName", "door")
@@ -399,7 +389,7 @@ def main():
     png = Path(a.out) if a.out else out_dir / f"{stem}_{'measure' if a.measure else a.view}_{int(a.angle)}.png"
     ct = cut_targets(a.assets, a.internal)
     render = {"model": a.model, "iva": a.iva or "", "result": str(result_path), "hide": meshes, "hideIva": iva_meshes + iva_clear,
-              "hideObj": ct.get("delete", []) + ([panel] if panel else []),
+              "hideObj": ct.get("delete", []),
               "cutTargets": ct,
               "eye": eye, "at": at, "up": up, "fov": a.fov, "out": str(png.resolve()),
               "hideIvaProps": a.hide_iva_props, "solid": a.solid, "noHull": a.no_hull,
