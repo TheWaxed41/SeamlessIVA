@@ -253,7 +253,7 @@ def main():
             ob.data = ob.data.copy()
             cut_away.append(ivatrim.outside_points(ob, trim["bound"]))
             # the inside hatch's prop (its frame round the way in) is clipped to the hull, never carved
-            n, left = ivatrim.trim_object(ob, trim["bound"], [trim["doorway"]] if keep and not ob.get("siva_hprop") else [])
+            n, left = ivatrim.trim_object(ob, trim["bound"], [trim["doorway"]] if keep and trim.get("doorway") and not ob.get("siva_hprop") else [])
             changed += n
             if not left:
                 ob.hide_render = True
@@ -284,6 +284,10 @@ def main():
             continue
         base = piece["name"].rsplit("_", 1)[0]
         src = originals.get((base, piece["iva"]))
+        if src is None and piece["name"].endswith("_ring"):
+            # an ivaRing takes the material of the prop mesh it continues
+            src = next((o for o in bpy.data.objects if o.type == "MESH" and o.get("siva_prop")
+                        and o.name.split(".")[0].split("\u2227")[0] == base), None)
         mesh = bpy.data.meshes.new(piece["name"])
         verts = [u2b(v) for v in piece["verts"]]
         faces, mats = [], []

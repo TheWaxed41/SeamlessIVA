@@ -1,5 +1,16 @@
 # SeamlessIVA changelog
 
+## 0.2.16
+
+- Mk1 Inline Cockpit, end hatches: the hatches inside are the size and place of the hatches painted on the ends
+  (they were 0.50 x 0.62 m against 0.47 x 0.58 m). A thin ring in the hatch frame's own dark finish fills round
+  the smaller frame, where the end wall's opening was cut for the old size.
+- Mk1 Inline Cockpit, canopy: no more gap round the open canopy down behind the interior's walls. A frame runs
+  from the canopy's edge to the interior's opening, and the interior's sills under the canopy's frame are only
+  trimmed while the canopy is shut (they stood through it when shut, and are what closes the gap when open).
+- New door keys: `ivaRingInner`, `ivaRingOuter`, `ivaRingLike` (a ring round an inside hatch made smaller than
+  its opening); `carve = shut | false`, `carveOutline`, `carveDepth` (how the interior is trimmed out of the doorway).
+
 ## 0.2.15
 
 - Mk3 Cockpit, rear hatch: the plate FreeIVA puts round it is back as FreeIVA has it. 0.2.14's re-texturing

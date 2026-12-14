@@ -405,6 +405,74 @@ namespace SeamlessIVA
                 InteriorView.ShellVersion++;
             }
             foreach (var name in Config.IvaClear) ClearShell(name, internalName, partToDoor * internalToPart);
+            if (Config.Ring.Any) AddRing(internalName, partToDoor * internalToPart);
+        }
+
+        /// <summary>Adds the ivaRing round the inside hatch: a flat ring continuing the edge of the nearest mesh named
+        /// ivaRingLike (the hatch's frame), with its material.</summary>
+        void AddRing(string internalName, Matrix4x4 internalToDoor)
+        {
+            string goName = "SeamlessDoor_ring_" + doorName;
+            if (shellFor.transform.Find(goName) != null) return;
+            var sh = Config.Shape;
+            Matrix4x4 worldToDoor = internalToDoor * shellFor.transform.worldToLocalMatrix;
+            Transform like = null;
+            double bestD = double.MaxValue;
+            foreach (var t in shellFor.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name != Config.Ring.Like || t.GetComponent<MeshFilter>() == null) continue;
+                Vector3 p = worldToDoor.MultiplyPoint3x4(t.position);
+                double d = (new V3(p.x, p.y, p.z) - sh.Center).Length;
+                if (d < bestD) { bestD = d; like = t; }
+            }
+            var mf = like != null ? like.GetComponent<MeshFilter>() : null;
+            var mr = like != null ? like.GetComponent<MeshRenderer>() : null;
+            if (mf == null || mr == null || mf.sharedMesh == null)
+            {
+                WarnOnce(Key("ivaRing:" + internalName), $"{part.partInfo.name} door '{doorName}': ring mesh '{Config.Ring.Like}' not found in '{internalName}'");
+                return;
+            }
+            if (!mf.sharedMesh.isReadable)
+            {
+                WarnOnce(Key("ivaRing:" + internalName), $"{part.partInfo.name} door '{doorName}': ring mesh '{Config.Ring.Like}' is not readable");
+                return;
+            }
+            Matrix4x4 likeToDoor = worldToDoor * like.localToWorldMatrix;
+            var verts = mf.sharedMesh.vertices;
+            var uvs = mf.sharedMesh.uv;
+            var pts = new List<V3>(verts.Length);
+            var uv = new List<V2>(verts.Length);
+            for (int i = 0; i < verts.Length && i < uvs.Length; i++)
+            {
+                Vector3 p = likeToDoor.MultiplyPoint3x4(verts[i]);
+                sh.ToDoor(new V3(p.x, p.y, p.z), out double u, out double v, out double w);
+                pts.Add(new V3(u, v, w));
+                uv.Add(new V2(uvs[i].x, uvs[i].y));
+            }
+            var ring = IvaRing.Build(Config.Ring, pts, uv);
+            if (ring == null) return;
+            // door coordinates -> door (model root) space -> the interior's space
+            Matrix4x4 doorToInternal = internalToDoor.inverse;
+            for (int i = 0; i < ring.Positions.Count; i++)
+            {
+                var q = ring.Positions[i];
+                var m = sh.ToPart(q.X, q.Y, q.Z);
+                Vector3 r = doorToInternal.MultiplyPoint3x4(new Vector3((float)m.X, (float)m.Y, (float)m.Z));
+                ring.Positions[i] = new V3(r.x, r.y, r.z);
+                var nn = ring.Normals[i];
+                var nm = sh.R * nn.X + sh.U * nn.Y + sh.N * nn.Z;
+                Vector3 rn = doorToInternal.MultiplyVector(new Vector3((float)nm.X, (float)nm.Y, (float)nm.Z)).normalized;
+                ring.Normals[i] = new V3(rn.x, rn.y, rn.z);
+            }
+            var go = new GameObject(goName);
+            go.layer = like.gameObject.layer;
+            go.transform.SetParent(shellFor.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = MeshBridge.ToMesh(ring, goName);
+            var rr = go.AddComponent<MeshRenderer>();
+            rr.sharedMaterial = mr.sharedMaterial;
+            rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            InteriorView.ShellVersion++;
+            Log.Info($"{part.partInfo.name} door '{doorName}': ring round the inside hatch ({ring.TriangleCount} triangles, like {like.name})");
         }
 
         /// <summary>Cuts the door's outline out of an interior mesh to ivaClearDepth and drops what was cut.</summary>
@@ -625,9 +693,9 @@ namespace SeamlessIVA
         /// outline (a flat face that deep); a door whose interior wall is cut (and swings with it) ends at that wall.</summary>
         internal Region Doorway()
         {
-            var shape = Config.Shape;
+            var shape = Config.CarveShape;
             var map = skin;
-            return Carve.Lining(shape, (u, v) => map != null ? map.W(u, v) : 0, Config.DoorwayDepth, 0.003);
+            return Carve.Lining(shape, (u, v) => map != null ? map.W(u, v) : 0, Config.CarveDepthOrDoorway, 0.003);
         }
 
         /// <summary>The space the outside door takes when shut (door coordinates, as convex pieces): from its back face

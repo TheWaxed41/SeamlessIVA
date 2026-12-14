@@ -45,13 +45,31 @@ namespace SeamlessIVA.Core
         /// <summary>Draw the inside hatch's door without what of it stands through the shut outside door (off where
         /// the outside door is only a ring round the hatch, which fills its middle).</summary>
         public bool IvaHatchTrim = true;
+        /// <summary>The shape the doorway is carved to: the door's (its frame's volume), or carveOutline straight in
+        /// from the hull.</summary>
+        public DoorShape CarveShape => CarveOutline != null
+            ? new DoorShape { Outline = CarveOutline, Center = Shape.Center, Normal = Shape.Normal, Up = Shape.Up, JambDepth = Shape.JambDepth }
+            : Shape;
+        public double CarveDepthOrDoorway => double.IsNaN(CarveDepth) ? DoorwayDepth : CarveDepth;
         public double DoorwayDepth => IvaMeshes.Count > 0 ? Math.Min(Shape.JambDepth, IvaShape.DepthIn) : Shape.JambDepth;
 
         /// <summary>Interior meshes the door's outline is cut out of (to IvaClearDepth into the cabin) and thrown away,
         /// nothing swinging: the interior's own door frame behind FreeIVA's hatch ring (Mk3 Cockpit).</summary>
         public List<string> IvaClear = new List<string>();
         public double IvaClearDepth = 0.15;
-        public bool AnyIvaWork => IvaMeshes.Count > 0 || IvaClear.Count > 0;
+        /// <summary>A ring added round an inside hatch made smaller than the interior's opening for it (ivaRingInner,
+        /// ivaRingOuter outlines; ivaRingLike, the mesh whose edge it continues: the hatch's frame).</summary>
+        public IvaRing.Spec Ring = new IvaRing.Spec();
+        /// <summary>Whether the interior is carved out of the doorway in the outside view: carve = false, not at all;
+        /// carve = shut, only while the door is shut (the Mk1 Inline's canopy: the interior's sills under the canopy's
+        /// frame stand through it when shut, but close the gap round its opening when open). carveOutline, carveDepth:
+        /// the outline carved, straight in from the hull ("outline": the door's own, not out to jambInner), and how
+        /// deep (the frame's volume by default).</summary>
+        public bool Carve = true;
+        public bool CarveShut;
+        public List<V2> CarveOutline;
+        public double CarveDepth = double.NaN;
+        public bool AnyIvaWork => IvaMeshes.Count > 0 || IvaClear.Count > 0 || Ring.Any;
 
         /// <summary>How the door repaints the hull's texture round it (paint* keys); nothing by default.</summary>
         public PaintSpec Paint = new PaintSpec();
@@ -128,6 +146,16 @@ namespace SeamlessIVA.Core
             c.Paint = PaintSpec.Read(get);
             if ((s = get("ivaClear")) != null) c.IvaClear = List(s);
             c.IvaClearDepth = Num(get, "ivaClearDepth", c.IvaClearDepth);
+            if ((s = get("carve")) != null)
+            {
+                c.CarveShut = s.Trim() == "shut";
+                c.Carve = c.CarveShut || bool.Parse(s.Trim());
+            }
+            if ((s = get("carveOutline")) != null) c.CarveOutline = s.Trim() == "outline" ? sh.Outline : DoorShape.ParseOutline(s);
+            c.CarveDepth = Num(get, "carveDepth", c.CarveDepth);
+            if ((s = get("ivaRingInner")) != null) c.Ring.Inner = DoorShape.ParseOutline(s);
+            if ((s = get("ivaRingOuter")) != null) c.Ring.Outer = DoorShape.ParseOutline(s);
+            if ((s = get("ivaRingLike")) != null) c.Ring.Like = s.Trim();
 
             var iv = c.IvaShape;
             iv.Center = sh.Center;

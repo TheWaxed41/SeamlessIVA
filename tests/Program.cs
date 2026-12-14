@@ -41,8 +41,65 @@ namespace SeamlessIVA.Tests
             ShellNearHullOnly();
             BoundTests();
             HullPaintTests();
+            IvaRingTests();
             Console.WriteLine($"{passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
+        }
+
+        static void IvaRingTests()
+        {
+            // a frame's edge: a square ring of points 0.2 out, its cabin side at w -0.05 (uv 0.9, 0.1) and its back
+            // at w -0.02 (uv 0.1, 0.9)
+            var like = new List<V3>();
+            var uv = new List<V2>();
+            for (int k = 0; k < 16; k++)
+            {
+                double a = 2 * Math.PI * k / 16;
+                var p = new V2(Math.Cos(a) * 0.2, Math.Sin(a) * 0.2);
+                like.Add(new V3(p.X, p.Y, -0.05)); uv.Add(new V2(0.9, 0.1));
+                like.Add(new V3(p.X, p.Y, -0.02)); uv.Add(new V2(0.1, 0.9));
+            }
+            var spec = new IvaRing.Spec
+            {
+                Inner = DoorShape.ParseOutline("-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2"),
+                Outer = DoorShape.ParseOutline("-0.25,-0.25; 0.25,-0.25; 0.25,0.25; -0.25,0.25"),
+                Like = "frame",
+            };
+            var m = IvaRing.Build(spec, like, uv, 32);
+            Check(m != null && m.TriangleCount == 32 * 4, "ring: two faces of 32 quads (" + (m == null ? 0 : m.TriangleCount) + ")");
+            if (m == null) return;
+            bool cabin = true, uvs = true, tucked = true;
+            for (int i = 0; i < m.VertexCount; i++)
+            {
+                cabin &= Math.Abs(m.Positions[i].Z - (-0.05 + IvaRing.Behind)) < 1e-9;
+                uvs &= Math.Abs(m.Uv[i].X - 0.9) < 1e-9 && Math.Abs(m.Uv[i].Y - 0.1) < 1e-9;
+            }
+            // inner points (even) sit Tuck inside the inner outline; outer (odd) on the outer one
+            for (int k = 0; k < 32; k++)
+            {
+                var pi = m.Positions[2 * k]; var po = m.Positions[2 * k + 1];
+                double ri = Math.Max(Math.Abs(pi.X), Math.Abs(pi.Y)), ro = Math.Max(Math.Abs(po.X), Math.Abs(po.Y));
+                tucked &= ri < 0.2 && ri > 0.2 - IvaRing.Tuck - 0.001 && Math.Abs(ro - 0.25) < 1e-6;
+            }
+            Check(cabin, "ring at the frame's cabin side, just behind it");
+            Check(uvs, "ring takes the cabin side's uv");
+            Check(tucked, "ring from just under the inner outline to the outer");
+            var values = new Dictionary<string, string>
+            {
+                ["doorName"] = "hatch", ["meshes"] = "Hull", ["center"] = "0, 0, 0", ["normal"] = "0, 0, -1", ["up"] = "0, 1, 0",
+                ["outline"] = "-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2", ["hinge"] = "left",
+                ["ivaRingInner"] = "-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2", ["ivaRingOuter"] = "-0.25,-0.25; 0.25,-0.25; 0.25,0.25; -0.25,0.25",
+                ["ivaRingLike"] = "Hatch_Plane_Frame", ["carve"] = "shut", ["carveOutline"] = "outline", ["carveDepth"] = "0.03",
+                ["jambInner"] = "-0.3,-0.3; 0.3,-0.3; 0.3,0.3; -0.3,0.3",
+            };
+            var c = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
+            Check(c.Ring.Any && c.AnyIvaWork, "ivaRing keys read");
+            Check(c.Carve && c.CarveShut && c.CarveOutline == c.Shape.Outline && Math.Abs(c.CarveDepthOrDoorway - 0.03) < 1e-12,
+                  "carve = shut, carveOutline = outline, carveDepth read");
+            Check(c.CarveShape.JambInner == null, "carving to the outline ignores jambInner");
+            values["carve"] = "false";
+            var off = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
+            Check(!off.Carve && !off.CarveShut, "carve = false read");
         }
 
         static void HullPaintTests()

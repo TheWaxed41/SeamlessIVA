@@ -190,6 +190,16 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   { @PROP[hatch] { @position, @scale } }`, in the part's door cfg), when FreeIVA's hatch is not the painted door's
   size or place (Mk1 Cockpit). The leaf's door-plane extent is fitted to the outline per axis; a `jambInner`
   traced from the prop's frame is scaled with it. The preview's `ivaprops` reads this repo's `configs/` too.
+  Where the interior's opening for the hatch was cut for its old size (Mk1 Inline's end walls), `ivaRingInner`,
+  `ivaRingOuter`, `ivaRingLike = mesh` add a flat ring between the two outlines in the door's plane, parented to the
+  interior (`Core/IvaRing.cs`, `ModuleSeamlessDoor.AddRing`): each vertex copies the uv and cabin-side depth of the
+  nearest vertex of the named mesh nearest the door (the hatch frame), tucked 4 mm under it and 1 mm behind, so it
+  continues the frame's edge with nothing projected.
+- **Doorway carve modes.** `carve = false` leaves the interior uncarved; `carve = shut` carves only while the door
+  is shut (`InteriorView` rebuilds when it opens or shuts, trims cached per state): the Mk1 Inline's canopy, whose
+  interior sills stand through the shut canopy but close the gap round it when open. `carveOutline` (a list, or
+  `outline` for the door's own, ignoring `jambInner`'s fan, which reaches the frame's deepest point) and
+  `carveDepth` set what is carved, straight in from the hull.
   The preview applies FreeIVA's `DeleteInternalObject` too (the Mk3's Object001, a closed door, hid the problem).
 - **Editor hulls off** (`editorHideHulls`). In the editor, crewed parts with doors hide their own renderers and show
   their interiors alone (no lining), to look for gaps.

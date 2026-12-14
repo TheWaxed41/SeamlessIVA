@@ -97,7 +97,8 @@ namespace SeamlessIVA
             }
             hiddenSince = -1;
             if (!EnsureModel()) return true;
-            if (builtVersion != ShellVersion || items.Count == 0 || builtKeep != Settings.KeepInsideHull || builtHide != Settings.EditorHideHulls) Build();
+            if (builtVersion != ShellVersion || items.Count == 0 || builtKeep != Settings.KeepInsideHull || builtHide != Settings.EditorHideHulls
+                || builtCarve != CarveState()) Build();
             Draw(cam);
             if (!editor) SetLight(Settings.CabinLight);
             return true;
@@ -140,6 +141,16 @@ namespace SeamlessIVA
         }
 
         bool builtKeep, builtHide;
+        string builtCarve = "";
+
+        /// <summary>Which carve = shut doors are shut now (their doorways carved only then): a key for the trims.</summary>
+        string CarveState()
+        {
+            string s = "";
+            foreach (var d in ModuleSeamlessDoor.All)
+                if (d.part == Part && d.Config != null && d.Config.CarveShut && !d.IsAjar) s += "/shut " + d.doorName;
+            return s;
+        }
 
         void Build()
         {
@@ -147,6 +158,7 @@ namespace SeamlessIVA
             builtVersion = ShellVersion;
             builtKeep = Settings.KeepInsideHull;
             builtHide = Settings.EditorHideHulls;
+            builtCarve = CarveState();
             // the part's outside, as a convex shape in its door's coordinates
             ModuleSeamlessDoor door = null;
             foreach (var d in ModuleSeamlessDoor.All)
@@ -173,7 +185,7 @@ namespace SeamlessIVA
                     var prop = h.GetComponentInParent<InternalProp>();
                     if (prop != null) hatchProps.Add(prop.transform);
                 }
-                if (keep)
+                if (keep && d.Config.Carve && !(d.Config.CarveShut && d.IsAjar))
                 {
                     // (FreeIVA's own hatch openings are cut into the shell's prefab as the game loads, editor
                     // interiors included: nothing more to take out behind the inside hatches)
@@ -226,7 +238,7 @@ namespace SeamlessIVA
                     }
                     if (trim && !ours && mesh.isReadable)
                     {
-                        string key = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount + (keep ? "/kept" : "")
+                        string key = Part.partInfo.name + "/" + model.internalName + "/" + Path(r.transform) + "/" + mesh.vertexCount + (keep ? "/kept" + builtCarve : "")
                                      + "@" + At(model.transform.InverseTransformPoint(r.transform.position)) + At((Quaternion.Inverse(model.transform.rotation) * r.transform.rotation).eulerAngles);
                         bool hatchFrame = HatchOf(r.transform, hatchProps) != null;
                         if (hatchFrame) key += "/hatch frame";

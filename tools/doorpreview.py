@@ -73,6 +73,38 @@ def export(model_path, names, placement=None):
     return out
 
 
+def export_prop_mesh(assets, internal, like, center):
+    """The interior's prop mesh named `like` nearest `center` (part space), exported as export() does, placed as
+    the prop is (for ivaRing, which continues it)."""
+    _, _, plist = ivaprops.props(assets, internal)
+    models = ivaprops.prop_models(assets)
+    best, best_d = None, 1e9
+    for pr in plist:
+        for mu in models.get(pr.name, []):
+            for obj, chain in chains(M.load(str(mu)).obj):
+                mesh = M.mesh_of(obj) if obj.transform.name == like else None
+                if mesh is None:
+                    continue
+                full = [IVA_PLACEMENT, {"t": list(pr.pos), "q": list(pr.rot), "s": list(pr.scale)}] + chain
+                m = None
+                for x in full:
+                    t = mat_trs(x["t"], x["q"], x["s"])
+                    m = t if m is None else mat_mul(m, t)
+                o = apply_m(m, (0, 0, 0))
+                d = math.dist(o, center)
+                if d < best_d:
+                    best_d, best = d, {
+                        "name": like,
+                        "positions": [list(v) for v in mesh.verts],
+                        "normals": [list(v) for v in mesh.normals] if mesh.normals else [],
+                        "uv": [list(v) for v in mesh.uvs] if mesh.uvs else [],
+                        "submeshes": [[i for tri in sub for i in (tri[0], tri[2], tri[1])] for sub in mesh.submeshes],
+                        "meshToPart": full,
+                        "vertices": len(mesh.verts),
+                    }
+    return best
+
+
 def outline_points(door):
     """The outline as DoorConfig makes it (only the rounded-trapezoid form and explicit outlines)."""
     if "outline" in door:
@@ -319,6 +351,13 @@ def main():
     iva_clear = [x.strip() for x in door.get("ivaClear", "").split(",") if x.strip()]
     if a.iva and iva_clear:
         job["ivaClear"] = export(a.iva, iva_clear, IVA_PLACEMENT)
+    if a.assets and a.internal and door.get("ivaRingLike"):
+        c = [float(x) for x in door["center"].split(",")]
+        like = export_prop_mesh(a.assets, a.internal, door["ivaRingLike"].strip(), c)
+        if like:
+            job["ivaRingLike"] = like
+        else:
+            print("  ivaRingLike " + door["ivaRingLike"] + ": no such prop mesh")
     out_dir = ROOT / "build" / "preview"
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = Path(a.cfg).stem + "_" + door.get("doorName", "door")

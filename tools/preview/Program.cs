@@ -81,11 +81,11 @@ static class Program
                     var sk = r.Skin;
                     Func<double, double, double> top = (u, v) => sk != null ? sk.W(u, v) : 0;
                     var shape = cfg.Shape;
-                    var doorway = Carve.Lining(shape, top, cfg.DoorwayDepth, 0.003);
+                    var doorway = Carve.Lining(cfg.CarveShape, top, cfg.CarveDepthOrDoorway, 0.003);
                     var plain = new DoorShape { Outline = shape.Outline, Center = shape.Center, Normal = shape.Normal, Up = shape.Up };
                     var leafSpace = cfg.IvaHatchTrim
                         ? Carve.Lining(shape.JambInner == null ? shape : plain, top, Math.Max(shape.LeafThickness, 0.005) + 0.002, 0, 4) : null;
-                    trimJson = "{\"bound\":" + Planes(bound.Planes()) + ",\"doorway\":" + RegionJson(doorway) + ",\"leaf\":" +
+                    trimJson = "{\"bound\":" + Planes(bound.Planes()) + ",\"doorway\":" + (cfg.Carve && !(cfg.CarveShut && angle != 0) ? RegionJson(doorway) : "null") + ",\"leaf\":" +
                                (leafSpace != null ? RegionJson(leafSpace) : "null") + "}";
                     hingeA = r.HingePartA; hingeB = r.HingePartB; skin = r.Skin;
                     hingeJson = "{\"point\":" + P3(toPart.Point(r.HingePoint)) + ",\"axis\":" + P3(toPart.Vector(r.HingeAxis).Normalized()) + "}";
@@ -117,6 +117,27 @@ static class Program
                 Console.WriteLine(r.Ok ? $"cleared IVA {name}: {r.TrianglesCut} triangles cut, {r.Leaf.TriangleCount} dropped" : $"IVA {name} (clear): {r.Problem}");
                 if (r.Ok) Piece(sb, ref first, name + "_hull", true, r.Hull, toPart);
             }
+        // as ModuleSeamlessDoor.AddRing does to the interior
+        if (cfg.Ring.Any && job.TryGetProperty("ivaRingLike", out var likeEl))
+        {
+            var like = ReadMesh(likeEl);
+            var likeToPart = ReadAffine(likeEl.GetProperty("meshToPart"));
+            var sh = cfg.Shape;
+            var pts = new List<V3>();
+            for (int i = 0; i < like.VertexCount; i++)
+            {
+                sh.ToDoor(likeToPart.Point(like.Positions[i]), out double u, out double v, out double w);
+                pts.Add(new V3(u, v, w));
+            }
+            var ring = IvaRing.Build(cfg.Ring, pts, like.Uv);
+            if (ring != null)
+            {
+                V3 R = sh.R, U = sh.U, N = sh.N;
+                var doorToPart = new Affine { R0 = new V3(R.X, U.X, N.X), R1 = new V3(R.Y, U.Y, N.Y), R2 = new V3(R.Z, U.Z, N.Z), T = sh.Center };
+                Console.WriteLine($"ring round the inside hatch: {ring.TriangleCount} triangles, like {cfg.Ring.Like}");
+                Piece(sb, ref first, cfg.Ring.Like + "_ring", true, ring, doorToPart);
+            }
+        }
         sb.Append("],\"hinge\":").Append(hingeJson).Append(",\"trim\":").Append(trimJson).Append('}');
         File.WriteAllText(args[1], sb.ToString());
         return status;
