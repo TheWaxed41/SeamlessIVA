@@ -154,6 +154,8 @@ namespace SeamlessIVA.Core
             sh.PlugDepth = Num(get, "plugDepth", double.NaN);
             if ((s = get("plainUv")) != null) sh.PlainUv = DoorShape.ParseV2(s);
             if ((s = get("plainAt")) != null) sh.PlainAt = DoorShape.ParseV2(s);
+            if ((s = get("leafPlainAt")) != null) sh.LeafPlainAt = DoorShape.ParseV2(s);
+            sh.EdgeUvPull = Num(get, "edgeUvPull", sh.EdgeUvPull);
 
             c.Paint = PaintSpec.Read(get);
             if ((s = get("ivaClear")) != null) c.IvaClear = List(s);

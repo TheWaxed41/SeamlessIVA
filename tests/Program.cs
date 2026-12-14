@@ -32,6 +32,7 @@ namespace SeamlessIVA.Tests
             ConfigTests();
             DeepCurveCut();
             EdgeFrame();
+            EdgeUvPull();
             IslandCut();
             SideOnFaces();
             LoftedFrame();
@@ -163,6 +164,70 @@ namespace SeamlessIVA.Tests
             Near(glow.Px[Px(0.22, 0) * 4], 0, 1e-6, "line dark in the glow");
             Near(HullPaint.RoundedBox(new V2(0.3, 0), new V2(0.2, 0.1), 0.03), 0.1, 1e-9, "rounded box distance");
             Near(HullPaint.SignedDistance(shape.Outline, new V2(0, 0)), -0.2, 1e-9, "signed distance inside");
+
+            // paintFill: a ring inside the outline painted the colour at paintFillLike, only where it is lighter
+            // than paintFillLighter; the emissive texture then left alone
+            var fs = PaintSpec.Read(k => k switch
+            {
+                "paintFill" => "-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2; -0.2,-0.2; -0.1,-0.1; -0.1,0.1; 0.1,0.1; 0.1,-0.1; -0.1,-0.1",
+                "paintFillLike" => "0.3, 0.3",
+                "paintFillLighter" => "0.4",
+                _ => null,
+            });
+            Check(fs.Any && fs.Fill.Count == 1 && Math.Abs(fs.FillLighter - 0.4) < 1e-12 && fs.MinFacing < 0.3, "paintFill keys read");
+            var fi = new RgbaImage(n, n);
+            for (int i = 0; i < fi.Px.Length; i++) fi.Px[i] = 0.8f;
+            for (int dy = -2; dy <= 2; dy++)                                       // the colour to copy
+                for (int c = 0; c < 3; c++) fi.Px[(Px(0.3, 0.3) + dy * n + dy) * 4 + c] = fi.Px[(Px(0.3, 0.3) + dy * n) * 4 + c] = fi.Px[(Px(0.3, 0.3) + dy) * 4 + c] = 0.2f;
+            for (int c = 0; c < 3; c++) fi.Px[Px(0.15, 0.15) * 4 + c] = 0.3f;   // darker than the limit: kept
+            HullPaint.Paint(fi, false, new List<HullPaint.Job> { new HullPaint.Job { Map = map, Outline = shape.Outline, Spec = fs } });
+            Near(fi.Px[Px(-0.15, 0) * 4], 0.2, 1e-6, "ring filled");
+            Near(fi.Px[Px(0.15, 0.15) * 4], 0.3, 1e-6, "dark pixel in the ring kept");
+            Near(fi.Px[Px(0, 0) * 4], 0.8, 1e-6, "inside the ring untouched");
+            Near(fi.Px[Px(0.3, 0) * 4], 0.8, 1e-6, "outside the ring untouched");
+            var fg = new RgbaImage(n, n);
+            for (int i = 0; i < fg.Px.Length; i++) fg.Px[i] = 0.8f;
+            HullPaint.Paint(fg, true, new List<HullPaint.Job> { new HullPaint.Job { Map = map, Outline = shape.Outline, Spec = fs } });
+            Near(fg.Px[Px(-0.15, 0) * 4], 0.8, 1e-6, "lighter-only fill leaves the glow alone");
+        }
+
+        static void EdgeUvPull()
+        {
+            // a flat grid with uv == (x, y): with edgeUvPull the leaf's cut vertices take the texture 4 mm inside
+            // the outline and the hull's 4 mm outside; leafPlainAt colours the leaf's edge from its own point
+            var grid = Grid(2, 20);
+            for (int i = 0; i < grid.VertexCount; i++) grid.Uv[i] = new V2(grid.Positions[i].X, grid.Positions[i].Y);
+            var shape = Square(0.25);
+            shape.EdgeUvPull = 0.004;
+            shape.LeafThickness = 0.01;
+            shape.PlainAt = new V2(0.2, 0);
+            shape.LeafPlainAt = new V2(-0.2, 0.1);
+            var r = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok, "pulled cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            double leafWorst = 0, hullWorst = 0;
+            int leafN = 0, hullN = 0;
+            bool edgeColour = false;
+            for (int i = 0; i < r.Leaf.VertexCount; i++)
+            {
+                var p = r.Leaf.Positions[i];
+                var uv = r.Leaf.Uv[i];
+                if (Math.Abs(uv.X + 0.2) < 1e-9 && Math.Abs(uv.Y - 0.1) < 1e-9) { edgeColour = true; continue; }
+                if (Math.Abs(p.Z) > 1e-6 || Math.Abs(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) - 0.25) > 1e-6) continue;
+                leafN++;
+                leafWorst = Math.Max(leafWorst, Math.Abs(Math.Max(Math.Abs(uv.X), Math.Abs(uv.Y)) - 0.246));
+            }
+            for (int i = grid.VertexCount; i < r.Hull.VertexCount; i++)
+            {
+                var p = r.Hull.Positions[i];
+                if (Math.Abs(p.Z) > 1e-6 || Math.Abs(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) - 0.25) > 1e-6) continue;
+                var uv = r.Hull.Uv[i];
+                hullN++;
+                hullWorst = Math.Max(hullWorst, Math.Abs(Math.Max(Math.Abs(uv.X), Math.Abs(uv.Y)) - 0.254));
+            }
+            Check(leafN > 0 && leafWorst < 1e-6, "leaf's cut texture 4 mm in (" + leafN + ", " + leafWorst + ")");
+            Check(hullN > 0 && hullWorst < 1e-6, "hull's cut texture 4 mm out (" + hullN + ", " + hullWorst + ")");
+            Check(edgeColour, "leaf's edge takes leafPlainAt's texture");
         }
 
         static MeshData Merge(MeshData a, MeshData b)

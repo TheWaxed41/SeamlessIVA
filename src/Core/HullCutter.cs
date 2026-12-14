@@ -255,6 +255,47 @@ namespace SeamlessIVA.Core
                 return tri != null;
             }
 
+            // ---- texture seam along the cut (EdgeUvPull): the leaf and the hull share the texels on the outline,
+            // so a painted edge that the cut follows bleeds across it. The leaf's cut vertices take the texture a
+            // little inside the outline, the hull's a little outside (the mirror of inside). ----
+            if (shape.EdgeUvPull > 0 && mesh.Uv != null)
+            {
+                int origVerts = mesh.VertexCount;
+                void Pull(MeshData m, int from, double sign)
+                {
+                    for (int i = from; i < m.VertexCount; i++)
+                    {
+                        shape.ToDoor(meshToPart.Point(m.Positions[i]), out double pu, out double pv, out _);
+                        var p = new V2(pu, pv);
+                        // inward: the normals of the edges it lies on, summed (a corner's bisector), as far in as
+                        // EdgeUvPull from each
+                        V2 inward = new V2(0, 0), one = default(V2);
+                        int on = 0;
+                        for (int e = 0; e < outline.Count; e++)
+                        {
+                            V2 a = outline[e], b = outline[(e + 1) % outline.Count], ab = b - a;
+                            double l2 = ab.X * ab.X + ab.Y * ab.Y;
+                            if (l2 < 1e-18) continue;
+                            double t = Math.Max(0, Math.Min(1, ((p.X - a.X) * ab.X + (p.Y - a.Y) * ab.Y) / l2));
+                            if ((p - (a + ab * t)).Length > 1e-4) continue;
+                            one = new V2(-ab.Y, ab.X) * (1 / Math.Sqrt(l2));
+                            inward = inward + one;
+                            on++;
+                        }
+                        if (on == 0 || inward.Length < 1e-9) continue;
+                        inward = inward * (1 / inward.Length);
+                        double along = inward.X * one.X + inward.Y * one.Y;
+                        V2 q = p + inward * (shape.EdgeUvPull / Math.Max(0.3, along));
+                        if (!Sample(q.X, q.Y, out _, out int[] st, out V3 sb)) continue;
+                        V2 uvIn = mesh.Uv[st[0]] * sb.X + mesh.Uv[st[1]] * sb.Y + mesh.Uv[st[2]] * sb.Z;
+                        V2 uv = m.Uv[i];
+                        m.Uv[i] = sign > 0 ? uvIn : uv * 2 - uvIn;
+                    }
+                }
+                Pull(leaf, 0, 1);
+                Pull(hull, origVerts, -1);
+            }
+
             V2 centre = shape.OutlineCentroid;
             V2 plainUv = new V2(0.5, 0.5);
             int plainSubmesh = 0;
@@ -286,6 +327,12 @@ namespace SeamlessIVA.Core
                 }
             }
             if (shape.PlainUv.HasValue) plainUv = shape.PlainUv.Value;
+            // the leaf's own made-up faces (edge, back) may take another look (LeafPlainAt): a canopy whose edge
+            // is painted dark in a white hull
+            V2 leafPlainUv = plainUv;
+            if (shape.LeafPlainAt.HasValue && mesh.Uv != null
+                && Sample(shape.LeafPlainAt.Value.X, shape.LeafPlainAt.Value.Y, out _, out int[] ltri, out V3 lbary))
+                leafPlainUv = mesh.Uv[ltri[0]] * lbary.X + mesh.Uv[ltri[1]] * lbary.Y + mesh.Uv[ltri[2]] * lbary.Z;
 
             // ---- the outline, subdivided, at the surface's height ----
             var ring = new List<V2>();
@@ -322,10 +369,10 @@ namespace SeamlessIVA.Core
             {
                 // p0-p1 one edge, p3-p2 the other; normals n0 at p0/p3, n1 at p1/p2 (part space)
                 var tan = (p1 - p0).Normalized(R);
-                int i0 = m.AddPlain(partToMesh.Point(p0), partToMesh.Normal(n0).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
-                int i1 = m.AddPlain(partToMesh.Point(p1), partToMesh.Normal(n1).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
-                int i2 = m.AddPlain(partToMesh.Point(p2), partToMesh.Normal(n1).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
-                int i3 = m.AddPlain(partToMesh.Point(p3), partToMesh.Normal(n0).Normalized(), partToMesh.Vector(tan).Normalized(), plainUv);
+                int i0 = m.AddPlain(partToMesh.Point(p0), partToMesh.Normal(n0).Normalized(), partToMesh.Vector(tan).Normalized(), m == leaf ? leafPlainUv : plainUv);
+                int i1 = m.AddPlain(partToMesh.Point(p1), partToMesh.Normal(n1).Normalized(), partToMesh.Vector(tan).Normalized(), m == leaf ? leafPlainUv : plainUv);
+                int i2 = m.AddPlain(partToMesh.Point(p2), partToMesh.Normal(n1).Normalized(), partToMesh.Vector(tan).Normalized(), m == leaf ? leafPlainUv : plainUv);
+                int i3 = m.AddPlain(partToMesh.Point(p3), partToMesh.Normal(n0).Normalized(), partToMesh.Vector(tan).Normalized(), m == leaf ? leafPlainUv : plainUv);
                 AddTri(m, sub, i0, i1, i2, p0, p1, p2, want);
                 AddTri(m, sub, i0, i2, i3, p0, p2, p3, want);
             }
@@ -553,7 +600,7 @@ namespace SeamlessIVA.Core
                 {
                     var p = meshToPart.Point(leaf.Positions[i]) + back;
                     map[i] = leaf.AddPlain(partToMesh.Point(p), partToMesh.Normal(backNormal).Normalized(),
-                                           partToMesh.Vector(R).Normalized(), plainUv);
+                                           partToMesh.Vector(R).Normalized(), leafPlainUv);
                 }
                 for (int s = 0; s < leaf.Submeshes.Count && shape.LeafBack; s++)
                 {

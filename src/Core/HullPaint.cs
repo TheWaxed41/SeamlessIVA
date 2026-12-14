@@ -35,8 +35,21 @@ namespace SeamlessIVA.Core
         public V4 GlassColor = new V4(0.322, 0.431, 0.463, 0.976), GlassEdge = new V4(0.192, 0.255, 0.29, 0.557);
         /// <summary>The glass's brightness in the emissive texture.</summary>
         public double Glow = 0.74;
+        /// <summary>Areas filled with the texture's own colour at FillLike (paintFill, paintFillLike): a door cut
+        /// a little past a painted edge it can't follow (a concave bend) keeps none of the hull's colour.</summary>
+        public List<List<V2>> Fill = new List<List<V2>>();
+        public V2 FillLike;
+        /// <summary>Only pixels brighter than this (0..1, luminance) are filled (paintFillLighter; 0 = all): the
+        /// fill may then reach well into a dark painted band and only replace the light hull showing past it.
+        /// The emissive texture is left as it is then.</summary>
+        public double FillLighter;
+        /// <summary>How far from the door's plane the hull's triangles are repainted (paintDepth).</summary>
+        public double Depth = 0.15;
+        /// <summary>Least facing (cosine to the door's normal) of the triangles repainted: a fill reaches a
+        /// canopy's steep sides too.</summary>
+        public double MinFacing => Fill.Count > 0 ? 0.01 : 0.3;
 
-        public bool Any => Clear.Count > 0 || Line > 0 || Window;
+        public bool Any => Clear.Count > 0 || Line > 0 || Window || Fill.Count > 0;
 
         public static PaintSpec Read(Func<string, string> get)
         {
@@ -60,6 +73,16 @@ namespace SeamlessIVA.Core
             if ((s = get("paintGlass")) != null) p.GlassColor = Color(s);
             if ((s = get("paintGlassEdge")) != null) p.GlassEdge = Color(s);
             if ((s = get("paintGlow")) != null) p.Glow = Num(s);
+            if ((s = get("paintFill")) != null)
+                foreach (var poly in s.Split('|'))
+                    if (poly.Trim().Length > 0) p.Fill.Add(DoorShape.ParseOutline(poly));
+            if (p.Fill.Count > 0)
+            {
+                if ((s = get("paintFillLike")) == null) throw new FormatException("paintFill needs paintFillLike (u, v: where its colour is)");
+                p.FillLike = DoorShape.ParseV2(s);
+            }
+            if ((s = get("paintFillLighter")) != null) p.FillLighter = Num(s);
+            if ((s = get("paintDepth")) != null) p.Depth = Num(s);
             return p;
         }
 
@@ -83,6 +106,8 @@ namespace SeamlessIVA.Core
             }
             if (Line > 0) foreach (var q in outline) Add(q, Line + 0.01);
             foreach (var poly in Clear) foreach (var q in poly) Add(q, 0.01);
+            foreach (var poly in Fill) foreach (var q in poly) Add(q, 0.01);
+            if (Fill.Count > 0) Add(FillLike, 0.01);
             if (Window)
             {
                 Add(WindowCenter - WindowSize * 0.5, 0.01);
@@ -103,7 +128,8 @@ namespace SeamlessIVA.Core
         /// <summary>Maps the pixels of a width x height texture that the mesh's triangles (of one submesh, or all
         /// with submesh -1) put within the door's box (u, v) and within depth of its plane, facing out.</summary>
         public static PixelMap Build(MeshData mesh, Affine toPart, DoorShape shape, int width, int height, int submesh,
-                                     double minU, double maxU, double minV, double maxV, double depth = 0.15)
+                                     double minU, double maxU, double minV, double maxV, double depth = 0.15,
+                                     double minFacing = 0.3)
         {
             var map = new PixelMap { Width = width, Height = height };
             if (mesh.Uv == null) return map;
@@ -119,7 +145,7 @@ namespace SeamlessIVA.Core
                     V3 a = toPart.Point(mesh.Positions[ia]), b = toPart.Point(mesh.Positions[ib]), c = toPart.Point(mesh.Positions[ic]);
                     var n = V3.Cross(b - a, c - a);
                     double len = n.Length;
-                    if (len < 1e-12 || V3.Dot(n, N) / len < 0.3) continue;
+                    if (len < 1e-12 || V3.Dot(n, N) / len < minFacing) continue;
                     shape.ToDoor(a, out double ua, out double va, out double wa);
                     shape.ToDoor(b, out double ub, out double vb, out double wb);
                     shape.ToDoor(c, out double uc, out double vc, out double wc);
@@ -170,6 +196,32 @@ namespace SeamlessIVA.Core
         /// texture, where the line and the window's frame are dark and the glass glows.</summary>
         public static void Paint(RgbaImage img, bool emissive, List<Job> jobs)
         {
+            // 0. fill: each area with the colour at its door's FillLike point (read before anything is painted)
+            var fills = new List<KeyValuePair<int, float[]>>();
+            foreach (var job in jobs)
+            {
+                if (job.Spec.Fill.Count == 0 || emissive && job.Spec.FillLighter > 0) continue;
+                int like = -1;
+                double best = double.MaxValue;
+                foreach (var kv in job.Map.At)
+                {
+                    double d = (kv.Value - job.Spec.FillLike).Length;
+                    if (d < best) { best = d; like = kv.Key; }
+                }
+                if (like < 0) continue;
+                var c = new float[4];
+                Array.Copy(img.Px, like * 4, c, 0, 4);
+                foreach (var kv in job.Map.At)
+                {
+                    int o = kv.Key * 4;
+                    if (job.Spec.FillLighter > 0
+                        && 0.3 * img.Px[o] + 0.59 * img.Px[o + 1] + 0.11 * img.Px[o + 2] <= job.Spec.FillLighter) continue;
+                    foreach (var poly in job.Spec.Fill)
+                        if (Inside(poly, kv.Value)) { fills.Add(new KeyValuePair<int, float[]>(kv.Key, c)); break; }
+                }
+            }
+            foreach (var f in fills) Array.Copy(f.Value, 0, img.Px, f.Key * 4, 4);
+
             // 1. paint the old art out
             var mask = new HashSet<int>();
             foreach (var job in jobs)

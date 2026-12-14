@@ -1,5 +1,21 @@
 # SeamlessIVA changelog
 
+## 0.2.19
+
+- Mk1 Inline Cockpit, canopy: cut along its painted dark edge, so no white edge is left on the canopy.
+  - The cut follows the edge as traced from the hull's texture. Where it has to bridge a slight inward bend, that
+    bit of canopy is painted the edge's colour.
+  - The canopy and the hull share texture pixels along the cut. Each side now takes its texture from 4 mm its own
+    side of the line, so neither shows the other's colour.
+  - The canopy's own edge (its thickness) is the dark edge colour.
+- Mk1 Inline Cockpit, canopy: the frame filling the gap round the open canopy is the hull's white, not black.
+- New door keys:
+  - `leafPlainAt`: where the door leaf's own edge takes its look from (default: `plainAt`'s).
+  - `edgeUvPull`: how far each side of the cut takes its texture from the line (default 0, off).
+  - `paintFill` (polygons), `paintFillLike` (where the colour comes from), `paintFillLighter` (only pixels brighter
+    than this change): fills areas with a colour from the hull's texture.
+  - `paintDepth`: how far from the door's plane the hull is repainted (default 0.15 m).
+
 ## 0.2.18
 
 - Mk1 Inline Cockpit, canopy: no more gaps round the open canopy.

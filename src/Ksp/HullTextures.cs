@@ -91,7 +91,7 @@ namespace SeamlessIVA
                     foreach (var cfg in doors)
                     {
                         cfg.Paint.Bounds(cfg.Shape.Outline, out double minU, out double maxU, out double minV, out double maxV);
-                        var map = PixelMap.Build(data, toPart, cfg.Shape, tex.width, tex.height, mats.Length > 1 ? s : -1, minU, maxU, minV, maxV);
+                        var map = PixelMap.Build(data, toPart, cfg.Shape, tex.width, tex.height, mats.Length > 1 ? s : -1, minU, maxU, minV, maxV, cfg.Paint.Depth, cfg.Paint.MinFacing);
                         if (map.At.Count > 0) jobs.Add(new HullPaint.Job { Map = map, Outline = cfg.Shape.Outline, Spec = cfg.Paint });
                     }
                     if (jobs.Count == 0) continue;

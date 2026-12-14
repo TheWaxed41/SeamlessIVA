@@ -46,7 +46,7 @@ static class Program
                     foreach (var tex in paint.EnumerateArray())
                     {
                         var img = ReadRaw(tex.GetProperty("in").GetString());
-                        var map = PixelMap.Build(mesh, toPart, cfg.Shape, img.Width, img.Height, -1, minU, maxU, minV, maxV);
+                        var map = PixelMap.Build(mesh, toPart, cfg.Shape, img.Width, img.Height, -1, minU, maxU, minV, maxV, cfg.Paint.Depth, cfg.Paint.MinFacing);
                         if (Environment.GetEnvironmentVariable("SIVA_PAINT_DEBUG") != null)
                             foreach (var kv in map.At)
                             {

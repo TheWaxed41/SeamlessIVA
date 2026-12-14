@@ -66,6 +66,10 @@ namespace SeamlessIVA.Core
         /// <summary>Door-plane point (u, v) whose look the made-up faces take; null = 4 cm in from the hinge's
         /// middle.</summary>
         public V2? PlainAt;
+        /// <summary>Door-plane point whose look the leaf's own made-up faces (edge, back) take; null = PlainAt's.</summary>
+        public V2? LeafPlainAt;
+        /// <summary>How far (metres) the texture is pulled away from the cut on each side (0 = not).</summary>
+        public double EdgeUvPull;
 
         public V3 N => Normal.Normalized(new V3(0, 0, -1));
 

@@ -200,6 +200,11 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   interior sills stand through the shut canopy but close the gap round it when open. `carveOutline` (a list, or
   `outline` for the door's own, ignoring `jambInner`'s fan, which reaches the frame's deepest point) and
   `carveDepth` set what is carved, straight in from the hull.
+- **Doors cut on a painted edge.** `edgeUvPull` (metres) makes each side of the cut take its texture that far
+  from the line, so a cut along a painted edge doesn't bleed. `leafPlainAt` gives the leaf's own edge its own look.
+  `paintFill` / `paintFillLike` / `paintFillLighter` paint areas a colour taken from the hull, only over
+  lighter pixels if given; `paintDepth` sets how far from the door's plane the hull is repainted. The Mk1 Inline
+  canopy is cut on its traced dark band with all of these.
 - **Frames ending on an interior's edge.** `jambInner` points may carry a depth (`u,v,w`): the frame ends
   `jambInnerBelow` under that edge, in strips kept under the hull between it and the cut. `boundInset` (default 3 mm)
   is how far inside the hull the interior is clipped; `jambTop` how far under the hull's cut edge the frame starts.
