@@ -1,5 +1,21 @@
 # SeamlessIVA changelog
 
+## 0.2.18
+
+- Mk1 Inline Cockpit, canopy: no more gaps round the open canopy.
+  - The slit along the back of the opening is closed, and so are the holes at its rear corners. The interior was
+    being clipped 3 mm inside the hull, and its rim lies right on the hull.
+  - The frame round the opening now ends on the interior's own edge. That edge is straight-sided and the canopy is
+    curved, so the frame follows the hull's curve between the two, never coming up through the shut canopy.
+- Mk1 Inline Cockpit, canopy: the frame is the canopy's own dark edge colour. It showed as a pale blue strip.
+- Mk1 Inline Cockpit, canopy: see-through from inside, like the game's other windows. The interior's scuffed glass
+  is gone, and so are the marks it left on the inside of the open canopy.
+- New door keys:
+  - `boundInset` sets how far inside the hull the interior is clipped (default 0.003).
+  - `jambTop` sets how far under the hull's cut edge the frame's top edge sits (default 0.001).
+  - `jambInner` may give a depth with each point (`u,v,w`). The frame then ends `jambInnerBelow` under that edge,
+    following the hull in between.
+
 ## 0.2.17
 
 - Mk1 Inline Cockpit, canopy: the interior's scuffed inner glass now swings up with the canopy. It used to stay

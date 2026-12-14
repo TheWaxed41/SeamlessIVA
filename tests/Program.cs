@@ -31,6 +31,7 @@ namespace SeamlessIVA.Tests
             MotionTests();
             ConfigTests();
             DeepCurveCut();
+            EdgeFrame();
             IslandCut();
             SideOnFaces();
             LoftedFrame();
@@ -94,6 +95,17 @@ namespace SeamlessIVA.Tests
             };
             var c = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
             Check(Math.Abs(c.Shape.JambInnerBelow - 0.003) < 1e-12, "jambInnerBelow read");
+            Check(Math.Abs(c.BoundInset - 0.003) < 1e-12 && c.Shape.JambInnerEdge == null && Math.Abs(c.Shape.JambTop - 0.001) < 1e-12,
+                  "boundInset, jambTop defaults; a u, v jambInner has no edge depths");
+            values["boundInset"] = "0";
+            values["jambTop"] = "-0.0005";
+            values["jambInner"] = "-0.3,-0.3,-0.01; 0.3,-0.3,-0.02; 0.3,0.3,-0.03; -0.3,0.3,-0.04";
+            var ce = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
+            Check(ce.BoundInset == 0 && Math.Abs(ce.Shape.JambTop + 0.0005) < 1e-12, "boundInset, jambTop read");
+            Check(ce.Shape.JambInnerEdge != null && ce.Shape.JambInnerEdge.Count == 4 && Math.Abs(ce.Shape.JambInnerEdge[2].Z + 0.03) < 1e-12
+                  && ce.Shape.JambInner.Count == 4 && Math.Abs(ce.Shape.JambInner[1].X - 0.3) < 1e-12, "jambInner as u, v, w: edge depths kept");
+            values.Remove("boundInset"); values.Remove("jambTop");
+            values["jambInner"] = "-0.3,-0.3; 0.3,-0.3; 0.3,0.3; -0.3,0.3";
             Check(c.Ring.Any && c.AnyIvaWork, "ivaRing keys read");
             Check(c.Carve && c.CarveShut && c.CarveOutline == c.Shape.Outline && Math.Abs(c.CarveDepthOrDoorway - 0.03) < 1e-12,
                   "carve = shut, carveOutline = outline, carveDepth read");
@@ -197,6 +209,45 @@ namespace SeamlessIVA.Tests
             Near(r.HingePoint.Z, -0.3 + 0.2025, 0.003, "curved hinge on the surface (z)");
             Near(Math.Abs(r.HingeAxis.Y), 1, 1e-3, "curved hinge along the edge");
             Check(r.HingeError < 0.003, "edge on the hinge line (" + r.HingeError + ")");
+        }
+
+        static void EdgeFrame()
+        {
+            // a hull curving up towards the door's sides (w = 0.3 x^2, door facing -z): a frame from the cut to an
+            // inner edge given with its depth (on the hull at its corners) must end 1.5 mm under that edge and stay
+            // under the hull between (a straight run would stand above this hull)
+            var grid = Grid(2, 40, (x, y) => -0.3 * x * x);
+            var shape = Square(0.2);
+            shape.JambDepth = 0.04;
+            shape.JambInnerBelow = 0.0015;
+            shape.JambInnerEdge = new List<V3>();
+            shape.JambInner = new List<V2>();
+            foreach (var (x, y) in new[] { (-0.15, -0.15), (0.15, -0.15), (0.15, 0.15), (-0.15, 0.15) })
+            {
+                shape.JambInnerEdge.Add(new V3(x, y, 0.3 * x * x));
+                shape.JambInner.Add(new V2(x, y));
+            }
+            var r = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok, "edge frame cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            double above = double.MinValue, endErr = 0;
+            int ends = 0;
+            foreach (var p in r.Jamb.Positions)
+            {
+                double w = -p.Z, hull = 0.3 * p.X * p.X;
+                bool atTop = Math.Abs(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) - 0.2) < 1e-6;
+                if (!atTop) above = Math.Max(above, w - hull);
+                // the corners of the frame's end (not the run on straight in behind it)
+                if (Math.Abs(Math.Abs(p.X) - 0.15) < 1e-6 && Math.Abs(Math.Abs(p.Y) - 0.15) < 1e-6 && w > 0.3 * 0.0225 - 0.01)
+                {
+                    ends++;
+                    endErr = Math.Max(endErr, Math.Abs(w - (0.3 * 0.0225 - 0.0015)));
+                }
+            }
+            // (the grid's flat cells sit up to 0.2 mm under the curve)
+            Check(above <= -0.0005 + 0.00025, "edge frame stays under the hull (" + above + ")");
+            Check(endErr < 0.0003 || ends == 0, "edge frame ends 1.5 mm under the edge's corners (" + endErr + ")");
+            Check(ends > 0, "edge frame reaches the edge");
         }
 
         static void IslandCut()

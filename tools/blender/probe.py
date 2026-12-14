@@ -3,6 +3,7 @@ back faces (KSP culls them) until a front face stops them. A ray nothing stops s
 (or a window). Writes where those rays leave, per eye, in the door's frame (r, u, n: right, up, out)."""
 import json
 import math
+import os
 
 import bpy
 import mathutils
@@ -81,12 +82,29 @@ def run(result, out_path, eyes=None, step=0.02, shrink=0.92):
     lo_v, hi_v = min(p[1] for p in outline), max(p[1] for p in outline)
     # points across the opening, a little in from the outline (the frame's own edge is not the question)
     small = [(cu + (p[0] - cu) * shrink, cv + (p[1] - cv) * shrink) for p in outline]
+    # rim mode (SIVA_PROBE_RIM=1): only the band round the edge of the opening, finely, from low eyes all round too:
+    # where the frame meets the interior's rim (the default's points stop short of it)
+    rim = os.environ.get("SIVA_PROBE_RIM") == "1"
+    inner_band = None
+    if rim:
+        step = float(os.environ.get("SIVA_PROBE_STEP", "0.004"))
+        small = [(cu + (p[0] - cu) * 1.002, cv + (p[1] - cv) * 1.002) for p in outline]
+        inner_band = [(cu + (p[0] - cu) * 0.85, cv + (p[1] - cv) * 0.85) for p in outline]
     targets = []
     for a in np.arange(lo_u, hi_u + 1e-9, step):
         for b in np.arange(lo_v, hi_v + 1e-9, step):
-            if _inside((a, b), small):
+            if _inside((a, b), small) and not (inner_band and _inside((a, b), inner_band)):
                 targets.append((a, b))
     size = max(hi_u - lo_u, hi_v - lo_v)
+    if os.environ.get("SIVA_PROBE_EYES"):
+        # eyes given in the door's frame (r,u,n; several split by ;), as --eye takes them
+        eyes = [tuple(float(x) for x in e.split(",")) for e in os.environ["SIVA_PROBE_EYES"].split(";")]
+        eyes = [(e[0] - cu, e[1] - cv, e[2]) for e in eyes]
+    if eyes is None and rim:
+        d = max(0.5, size * 1.2)
+        eyes = [(0, 0, d)] + [(d * f * math.cos(t), d * f * math.sin(t), d * h)
+                              for f, h in ((0.75, 0.7), (1.0, 0.35), (1.0, 0.15))
+                              for t in np.radians(np.arange(0, 360, 22.5))]
     if eyes is None:
         d = max(0.5, size * 1.2)
         eyes = [(0, 0, d)] + [(d * 0.75 * math.cos(t), d * 0.75 * math.sin(t), d * 0.7)
@@ -122,6 +140,7 @@ def run(result, out_path, eyes=None, step=0.02, shrink=0.92):
             o = eye
             passed = []
             stopped = False
+            hits = []
             for _ in range(60):
                 loc, nor, idx, dist = tree.ray_cast(o, dirv, 30.0)
                 if loc is None:
@@ -138,9 +157,12 @@ def run(result, out_path, eyes=None, step=0.02, shrink=0.92):
                     stopped = True
                     break
                 passed.append(owner[idx])
+                q = loc - c
+                hits.append((owner[idx][0], round(q.dot(r), 3), round(q.dot(u), 3), round(q.dot(n), 3)))
                 o = loc + dirv * 1e-4
-            if not stopped and not any(h for _, h in passed):
+            if not stopped and not any(h for _, h in passed) and not (rim and passed):
                 continue   # never inside the hull (it passed outside it, through a concave part of the bound)
+                # (rim mode: past the underside of an interior surface and back out of the opening counts too)
             if not stopped:
                 esc += 1
                 # where it leaves: the last back face passed (the part's hull from inside, usually)
@@ -163,7 +185,7 @@ def run(result, out_path, eyes=None, step=0.02, shrink=0.92):
                 escapes.append({"eye": e, "at": [a, b], "window": window, "masked": masked, "maskd": maskd,
                                 "dir": [round(dirv.dot(r), 3), round(dirv.dot(u), 3), round(dirv.dot(n), 3)],
                                 "exit": [round(exit_pt.dot(r), 3), round(exit_pt.dot(u), 3), round(exit_pt.dot(n), 3)],
-                                "through": [nm for nm, _ in passed[-3:]]})
+                                "through": [nm for nm, _ in passed[-3:]], "hits": hits})
         per_eye.append({"eye": [round(x, 3) for x in e], "rays": len(targets), "escaped": esc})
     rep = {"rays": total, "escaped": len(escapes), "perEye": per_eye, "escapes": escapes}
     json.dump(rep, open(out_path, "w"))

@@ -137,6 +137,33 @@ def painted_textures(painted):
         print(f"painted {stem}")
 
 
+def grey_lightmap(src):
+    """A grey copy of a lightmap image (its channels averaged), made once."""
+    import numpy as np
+    name = src.name + "_grey"
+    if name in bpy.data.images:
+        return bpy.data.images[name]
+    w, h = src.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    src.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    g = px[:, :3].mean(axis=1)
+    px[:, 0] = px[:, 1] = px[:, 2] = g
+    px[:, 3] = 1
+    img = bpy.data.images.new(name, w, h)
+    img.filepath = src.filepath  # still a .dds: flipped like the others
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    return img
+
+
+def lightmap_meshes():
+    """Meshes drawn with a lightmap (grey_lightmap) show their second uv set."""
+    for ob in bpy.data.objects:
+        if ob.type == "MESH" and any(m and m.get("siva_lightmap") for m in ob.data.materials) and len(ob.data.uv_layers) > 1:
+            ob.data.uv_layers.active_index = 1
+
+
 def simple_textures():
     """Give each material a plain node tree (its main texture straight in) that Workbench shows, and turn KSP's
     upside-down DDS images the right way up."""
@@ -152,6 +179,13 @@ def simple_textures():
         if os.environ.get("SIVA_TEX") == "normal":
             main = [i for i in imgs if i.name.lower().endswith("_n") or "nrm" in i.name.lower() or "normal" in i.name.lower()] or main
         img = main[0]
+        light = [i for i in imgs if "lightmap" in i.name.lower()]
+        shader = (getattr(getattr(m, "mumatprop", None), "shaderName", "") or "").lower()
+        if light and "internalspace" in shader and not os.environ.get("SIVA_NO_LIGHTMAP"):
+            # KSP/InternalSpace: what the game shows is mostly the baked lightmap (on the second uv set); the main
+            # texture is a small tiled detail. Drawn here as the lightmap's grey, on uv set 2 (lightmap_meshes)
+            img = grey_lightmap(light[0])
+            m["siva_lightmap"] = True
         if os.environ.get("SIVA_FLIP", "1") == "1" and img.name not in flipped and img.filepath.lower().endswith(".dds"):
             w, h = img.size
             px = np.empty(w * h * 4, dtype=np.float32)
@@ -310,7 +344,7 @@ def main():
         ob = bpy.data.objects.new(piece["name"], mesh)
         ob["siva_piece_iva"] = bool(piece["iva"])
         bpy.context.scene.collection.objects.link(ob)
-        if piece["name"].endswith("_frame"):
+        if piece["name"].endswith("_frame") and os.environ.get("SIVA_TINT"):
             m = bpy.data.materials.new("frameTint")
             m.diffuse_color = (0.9, 0.5, 0.1, 1)
             ob.data.materials.clear()
@@ -336,6 +370,7 @@ def main():
                 poly.flip()
     if not spec.get("solid"):
         simple_textures()
+        lightmap_meshes()
         painted_textures(spec.get("painted") or {})
     for m in bpy.data.materials:
         m.use_backface_culling = True
@@ -403,6 +438,34 @@ def main():
             bpy.ops.mesh.primitive_cylinder_add(radius=0.002, depth=d.length, location=mid,
                                                 rotation=d.to_track_quat("Z", "Y").to_euler())
             bpy.context.object.data.materials.append(mm)
+    if os.environ.get("SIVA_PICK"):
+        # what lies along the rays through picked pixels (fractions across, down; several split by ;): every face
+        # hit, front or back, in part (Unity) coordinates
+        import probe
+        tree, owner = probe.scene_tree()
+        t = math.tan(cam_data.angle / 2)
+        for pk in os.environ["SIVA_PICK"].split(";"):
+            fx, fy = (float(x) for x in pk.split(","))
+            d = (fwd + right * ((fx * 2 - 1) * t) + up * ((1 - fy * 2) * t)).normalized()
+            # where the ray passes closest to a surface (a crack it slips through): the five nearest approaches
+            near = []
+            for k in range(1500):
+                q = eye + d * (k * 0.002)
+                hit = tree.find_nearest(q, 0.05)
+                if hit[0] is not None:
+                    near.append((hit[3], k, owner[hit[2]][0], tuple(round(x, 4) for x in probe.b2u(q))))
+            near.sort()
+            o = eye
+            print(f"PICK {pk} from {tuple(round(x, 4) for x in probe.b2u(eye))} along {tuple(round(x, 4) for x in probe.b2u(d))}")
+            for _ in range(30):
+                loc, nor, idx, dist = tree.ray_cast(o, d, 30.0)
+                if loc is None:
+                    print("   (nothing more)")
+                    break
+                print(f"   {'front' if nor.dot(d) < 0 else 'back '} {owner[idx][0]} at {tuple(round(x, 4) for x in probe.b2u(loc))}")
+                o = loc + d * 1e-4
+            for dist, k, nm, q in near[:8]:
+                print(f"   near {nm} {dist * 1000:.1f} mm at {q} (t {k * 0.002:.3f})")
     scene.render.filepath = spec["out"]
     bpy.ops.render.render(write_still=True)
     for mv in spec.get("more") or []:

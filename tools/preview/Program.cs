@@ -77,7 +77,7 @@ static class Program
                     // the shut door takes (for the inside hatch's door)
                     var pts = new List<V3>();
                     foreach (var p in mesh.Positions) pts.Add(toPart.Point(p));
-                    var bound = new ConvexBound(pts, ConvexBound.FaceDirections(mesh, toPart), 400, -0.003);
+                    var bound = new ConvexBound(pts, ConvexBound.FaceDirections(mesh, toPart), 400, -cfg.BoundInset);
                     var sk = r.Skin;
                     Func<double, double, double> top = (u, v) => sk != null ? sk.W(u, v) : 0;
                     var shape = cfg.Shape;

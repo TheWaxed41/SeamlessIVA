@@ -69,6 +69,10 @@ namespace SeamlessIVA.Core
         public bool CarveShut;
         public List<V2> CarveOutline;
         public double CarveDepth = double.NaN;
+        /// <summary>How far inside the hull the interior is clipped (boundInset; 3 mm: nothing of it stands on the
+        /// surface). Less where the interior's own edge lies on the hull round the opening (the Mk1 Inline's canopy):
+        /// clipping 3 mm off it opens a slit round the doorway.</summary>
+        public double BoundInset = 0.003;
         public bool AnyIvaWork => IvaMeshes.Count > 0 || IvaClear.Count > 0 || Ring.Any;
 
         /// <summary>How the door repaints the hull's texture round it (paint* keys); nothing by default.</summary>
@@ -136,8 +140,15 @@ namespace SeamlessIVA.Core
             // with an inside cut, the interior's side of the door is its back; the outer leaf only needs its edge
             sh.LeafBack = (s = get("leafBack")) != null ? bool.Parse(s.Trim()) : c.IvaMeshes.Count == 0;
             sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
-            if ((s = get("jambInner")) != null) sh.JambInner = DoorShape.ParseOutline(s);
+            if ((s = get("jambInner")) != null)
+            {
+                sh.JambInnerEdge = DoorShape.ParseEdge(s);
+                sh.JambInner = new List<V2>();
+                foreach (var p in sh.JambInnerEdge ?? new List<V3>()) sh.JambInner.Add(new V2(p.X, p.Y));
+                if (sh.JambInnerEdge == null) sh.JambInner = DoorShape.ParseOutline(s);
+            }
             sh.JambInnerBelow = Num(get, "jambInnerBelow", sh.JambInnerBelow);
+            sh.JambTop = Num(get, "jambTop", sh.JambTop);
             if ((s = get("plug")) != null) sh.Plug = bool.Parse(s.Trim());
             if ((s = get("plugInner")) != null) sh.PlugInner = DoorShape.ParseOutline(s);
             sh.PlugDepth = Num(get, "plugDepth", double.NaN);
@@ -154,6 +165,7 @@ namespace SeamlessIVA.Core
             }
             if ((s = get("carveOutline")) != null) c.CarveOutline = s.Trim() == "outline" ? sh.Outline : DoorShape.ParseOutline(s);
             c.CarveDepth = Num(get, "carveDepth", c.CarveDepth);
+            c.BoundInset = Num(get, "boundInset", c.BoundInset);
             if ((s = get("ivaRingInner")) != null) c.Ring.Inner = DoorShape.ParseOutline(s);
             if ((s = get("ivaRingOuter")) != null) c.Ring.Outer = DoorShape.ParseOutline(s);
             if ((s = get("ivaRingLike")) != null) c.Ring.Like = s.Trim();

@@ -252,7 +252,7 @@ namespace SeamlessIVA
                                 foreach (var p in data.Positions) pts.Add(toPart.Point(p));
                                 // the hull's own faces give flat sides planes of their own; 3 mm inside it, so nothing of the
                                 // interior stands on the surface either
-                                cut.Bound = new ConvexBound(pts, ConvexBound.FaceDirections(data, toPart), 400, -0.003);
+                                cut.Bound = new ConvexBound(pts, ConvexBound.FaceDirections(data, toPart), 400, -Config.BoundInset);
                                 var doors = new List<string>(before) { doorName };
                                 cutHulls[cut.Hull] = new CutHullInfo { OriginalVertices = original, Doors = doors };
                             }

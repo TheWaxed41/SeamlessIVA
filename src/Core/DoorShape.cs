@@ -44,6 +44,13 @@ namespace SeamlessIVA.Core
         /// <summary>With JambInner: the frame's inner end is at least this far under the hull there (jambInnerBelow;
         /// small where the interior's edge lies on the hull, as the Mk1 Inline canopy's does).</summary>
         public double JambInnerBelow = 0.015;
+        /// <summary>With JambInner given as u, v, w points (jambInner = u,v,w; ...): the edge the frame ends on, depth
+        /// and all (an interior's opening whose straight edges dip under a curved hull): the frame's inner end is
+        /// JambInnerBelow under it, not under the hull.</summary>
+        public List<V3> JambInnerEdge;
+        /// <summary>How far under the hull's cut edge the frame's top edge is (jambTop; negative: above it). Where the
+        /// interior's rim lies on the hull the slit under that edge shows through to the hull's inside.</summary>
+        public double JambTop = 0.001;
         /// <summary>The door carries a copy of the frame (just inside it) as a skirt: a plug that reaches down to the
         /// inside hatch and swings out whole (the Cupola's floor hatch).</summary>
         public bool Plug;
@@ -151,6 +158,21 @@ namespace SeamlessIVA.Core
                 var p = Numbers.Parse(part);
                 if (p.Length != 2) throw new FormatException("outline point needs u, v: '" + part + "'");
                 list.Add(new V2(p[0], p[1]));
+            }
+            return list;
+        }
+
+        /// <summary>u, v, w points ("u,v,w; ..."), or null when they are u, v only.</summary>
+        public static List<V3> ParseEdge(string text)
+        {
+            var list = new List<V3>();
+            foreach (var part in (text ?? "").Split(';'))
+            {
+                if (part.Trim().Length == 0) continue;
+                var p = Numbers.Parse(part);
+                if (p.Length == 2) return null;
+                if (p.Length != 3) throw new FormatException("edge point needs u, v, w: '" + part + "'");
+                list.Add(new V3(p[0], p[1], p[2]));
             }
             return list;
         }

@@ -373,8 +373,40 @@ namespace SeamlessIVA.Core
                     surfAtBottom[k] = sw;
                 }
                 double minBelow = shape.JambInnerBelow;
+                double jambTop = shape.JambTop;
                 double Below(int k, double w) => (w - surfAtBottom[k]) * outSign > -minBelow ? surfAtBottom[k] - minBelow * outSign : w;
-                double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign : Below(k, -shape.JambDepth * outSign);
+                // the edge's own depth under each inner-end point (jambInner as u, v, w): along its nearest side
+                double[] edgeW = null;
+                var edge = shape.JambInnerEdge;
+                if (inner != null && edge != null && edge.Count >= 3)
+                {
+                    edgeW = new double[ringN];
+                    for (int k = 0; k < ringN; k++)
+                    {
+                        double best = double.MaxValue, w = 0;
+                        for (int e = 0; e < edge.Count; e++)
+                        {
+                            V3 a = edge[e], b = edge[(e + 1) % edge.Count];
+                            V2 a2 = new V2(a.X, a.Y), ab = new V2(b.X - a.X, b.Y - a.Y);
+                            double len2 = ab.X * ab.X + ab.Y * ab.Y;
+                            double t = len2 > 1e-12 ? Math.Max(0, Math.Min(1, ((bottom[k].X - a.X) * ab.X + (bottom[k].Y - a.Y) * ab.Y) / len2)) : 0;
+                            V2 q = a2 + ab * t;
+                            double d = (bottom[k] - q).Length;
+                            if (d < best) { best = d; w = a.Z + (b.Z - a.Z) * t; }
+                        }
+                        edgeW[k] = w;
+                    }
+                }
+                double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign
+                    : edgeW != null ? UnderHull(k, edgeW[k] - minBelow * outSign, 0.0005) : Below(k, -shape.JambDepth * outSign);
+                // at least `under` below the hull (an edge standing a hair proud of the hull must not take the frame
+                // out through the shut door)
+                // (the hull right over the end: surfAtBottom is the deeper of that and the hull at the cut)
+                double UnderHull(int k, double w, double under)
+                {
+                    double sw = Sample(bottom[k].X, bottom[k].Y, out double bw, out _, out _) ? bw : surfAtBottom[k];
+                    return (w - sw) * outSign > -under ? sw - under * outSign : w;
+                }
                 // a frame running out to an inner outline wider than the hole, under a hull that falls away (FreeIVA's
                 // hatch wider than the door, on a rounded hull), would come out through the hull: it bends at a knee
                 // straight in under the hole's edge, deep enough that the run from there to the inner end stays under
@@ -387,7 +419,7 @@ namespace SeamlessIVA.Core
                     for (int k = 0; k < ringN; k++)
                     {
                         if (double.IsNaN(ringW[k])) continue;
-                        double topW = ringW[k] - 0.001 * outSign, botW = BottomW(k);
+                        double topW = ringW[k] - jambTop * outSign, botW = BottomW(k);
                         for (int s = 0; s <= steps; s++)
                         {
                             double kw = topW + (botW - topW) * s / steps;
@@ -414,18 +446,42 @@ namespace SeamlessIVA.Core
                 for (int k = 0; k < ringN; k++)
                 {
                     int k1 = (k + 1) % ringN;
-                    V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - 0.001 * outSign);
-                    V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - 0.001 * outSign);
+                    V3 top0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - jambTop * outSign);
+                    V3 top1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - jambTop * outSign);
                     V3 bot0 = shape.ToPart(bottom[k].X, bottom[k].Y, BottomW(k));
                     V3 bot1 = shape.ToPart(bottom[k1].X, bottom[k1].Y, BottomW(k1));
                     V3 n0 = InwardAt(k), n1 = InwardAt(k1);
-                    if (kneeT[k] > 0 || kneeT[k1] > 0)
+                    if (edgeW == null && (kneeT[k] > 0 || kneeT[k1] > 0))
                     {
-                        V3 knee0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - 0.001 * outSign + (BottomW(k) - ringW[k] + 0.001 * outSign) * kneeT[k]);
-                        V3 knee1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - 0.001 * outSign + (BottomW(k1) - ringW[k1] + 0.001 * outSign) * kneeT[k1]);
+                        V3 knee0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k] - jambTop * outSign + (BottomW(k) - ringW[k] + jambTop * outSign) * kneeT[k]);
+                        V3 knee1 = shape.ToPart(ring[k1].X, ring[k1].Y, ringW[k1] - jambTop * outSign + (BottomW(k1) - ringW[k1] + jambTop * outSign) * kneeT[k1]);
                         Quad(jamb, plainSubmesh, top0, top1, knee1, knee0, n0, n1, (n0 + n1) * 0.5);
                         Quad(jamb, plainSubmesh, top0, top1, knee1, knee0, -n0, -n1, -(n0 + n1) * 0.5);
                         top0 = knee0; top1 = knee1;
+                    }
+                    if (edgeW != null)
+                    {
+                        // ending on the interior's edge, close under a hull that may be concave between: in steps,
+                        // each kept minBelow under the hull (a straight run would come up through the shut door)
+                        const int strips = 8;
+                        V3 Along(int kk, int st)
+                        {
+                            double f = (double)st / strips;
+                            V2 q = ring[kk] + (bottom[kk] - ring[kk]) * f;
+                            double tw = ringW[kk] - jambTop * outSign;
+                            double w = tw + (BottomW(kk) - tw) * f;
+                            if (st > 0 && st < strips && Sample(q.X, q.Y, out double sw, out _, out _)
+                                && (w - (sw - minBelow * outSign)) * outSign > 0)
+                                w = sw - minBelow * outSign;
+                            return shape.ToPart(q.X, q.Y, w);
+                        }
+                        for (int st = 0; st < strips; st++)
+                        {
+                            V3 a0 = Along(k, st), a1 = Along(k1, st), b0 = Along(k, st + 1), b1 = Along(k1, st + 1);
+                            Quad(jamb, plainSubmesh, a0, a1, b1, b0, n0, n1, (n0 + n1) * 0.5);
+                            Quad(jamb, plainSubmesh, a0, a1, b1, b0, -n0, -n1, -(n0 + n1) * 0.5);
+                        }
+                        continue;
                     }
                     Quad(jamb, plainSubmesh, top0, top1, bot1, bot0, n0, n1, (n0 + n1) * 0.5);
                     // and its back: the interior is cut away behind the frame (out of the doorway), and from the
