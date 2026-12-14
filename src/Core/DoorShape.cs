@@ -41,6 +41,9 @@ namespace SeamlessIVA.Core
         /// <summary>The frame's inner end, if not the outline itself: another convex outline (u, v), JambDepth below
         /// the door plane (the opening of an inside hatch that is not quite where the outside one is).</summary>
         public List<V2> JambInner;
+        /// <summary>With JambInner: the frame's inner end is at least this far under the hull there (jambInnerBelow;
+        /// small where the interior's edge lies on the hull, as the Mk1 Inline canopy's does).</summary>
+        public double JambInnerBelow = 0.015;
         /// <summary>The door carries a copy of the frame (just inside it) as a skirt: a plug that reaches down to the
         /// inside hatch and swings out whole (the Cupola's floor hatch).</summary>
         public bool Plug;

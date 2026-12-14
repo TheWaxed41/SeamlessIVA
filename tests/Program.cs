@@ -90,9 +90,10 @@ namespace SeamlessIVA.Tests
                 ["outline"] = "-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2", ["hinge"] = "left",
                 ["ivaRingInner"] = "-0.2,-0.2; 0.2,-0.2; 0.2,0.2; -0.2,0.2", ["ivaRingOuter"] = "-0.25,-0.25; 0.25,-0.25; 0.25,0.25; -0.25,0.25",
                 ["ivaRingLike"] = "Hatch_Plane_Frame", ["carve"] = "shut", ["carveOutline"] = "outline", ["carveDepth"] = "0.03",
-                ["jambInner"] = "-0.3,-0.3; 0.3,-0.3; 0.3,0.3; -0.3,0.3",
+                ["jambInner"] = "-0.3,-0.3; 0.3,-0.3; 0.3,0.3; -0.3,0.3", ["jambInnerBelow"] = "0.003",
             };
             var c = DoorConfig.Read(k => values.TryGetValue(k, out var v) ? v : null);
+            Check(Math.Abs(c.Shape.JambInnerBelow - 0.003) < 1e-12, "jambInnerBelow read");
             Check(c.Ring.Any && c.AnyIvaWork, "ivaRing keys read");
             Check(c.Carve && c.CarveShut && c.CarveOutline == c.Shape.Outline && Math.Abs(c.CarveDepthOrDoorway - 0.03) < 1e-12,
                   "carve = shut, carveOutline = outline, carveDepth read");

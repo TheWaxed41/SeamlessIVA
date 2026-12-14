@@ -1,5 +1,15 @@
 # SeamlessIVA changelog
 
+## 0.2.17
+
+- Mk1 Inline Cockpit, canopy: the interior's scuffed inner glass now swings up with the canopy. It used to stay
+  hanging in the opening.
+- Mk1 Inline Cockpit, canopy: the corners of the canopy's dark frame by the MK-1 marking open with it. Before,
+  a sliver stayed on the hull.
+- Mk1 Inline Cockpit, canopy: the frame round the opening ends flush with the interior's rim, 3 mm under the hull.
+  It used to end 1.5 cm under it, which left jagged specks and a dark slit at the back of the opening.
+- New door key: `jambInnerBelow` sets how far under the hull a `jambInner` frame ends, at least (default 0.015).
+
 ## 0.2.16
 
 - Mk1 Inline Cockpit, end hatches: the hatches inside are the size and place of the hatches painted on the ends

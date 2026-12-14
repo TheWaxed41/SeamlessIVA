@@ -200,6 +200,8 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   interior sills stand through the shut canopy but close the gap round it when open. `carveOutline` (a list, or
   `outline` for the door's own, ignoring `jambInner`'s fan, which reaches the frame's deepest point) and
   `carveDepth` set what is carved, straight in from the hull.
+- **`jambInnerBelow`** sets the smallest depth under the hull at which a `jambInner` frame ends (default 1.5 cm).
+  The Mk1 Inline canopy uses 3 mm, so its frame meets the interior's rim, which lies almost on the hull.
   The preview applies FreeIVA's `DeleteInternalObject` too (the Mk3's Object001, a closed door, hid the problem).
 - **Editor hulls off** (`editorHideHulls`). In the editor, crewed parts with doors hide their own renderers and show
   their interiors alone (no lining), to look for gaps.

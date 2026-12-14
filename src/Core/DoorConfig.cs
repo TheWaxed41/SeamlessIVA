@@ -137,6 +137,7 @@ namespace SeamlessIVA.Core
             sh.LeafBack = (s = get("leafBack")) != null ? bool.Parse(s.Trim()) : c.IvaMeshes.Count == 0;
             sh.JambDepth = Num(get, "jambDepth", sh.JambDepth);
             if ((s = get("jambInner")) != null) sh.JambInner = DoorShape.ParseOutline(s);
+            sh.JambInnerBelow = Num(get, "jambInnerBelow", sh.JambInnerBelow);
             if ((s = get("plug")) != null) sh.Plug = bool.Parse(s.Trim());
             if ((s = get("plugInner")) != null) sh.PlugInner = DoorShape.ParseOutline(s);
             sh.PlugDepth = Num(get, "plugDepth", double.NaN);

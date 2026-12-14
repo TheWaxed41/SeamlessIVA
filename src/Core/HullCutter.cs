@@ -372,7 +372,8 @@ namespace SeamlessIVA.Core
                     if (inner != null && Sample(bottom[k].X, bottom[k].Y, out double bw, out _, out _) && (bw - sw) * outSign < 0) sw = bw;
                     surfAtBottom[k] = sw;
                 }
-                double Below(int k, double w) => (w - surfAtBottom[k]) * outSign > -0.015 ? surfAtBottom[k] - 0.015 * outSign : w;
+                double minBelow = shape.JambInnerBelow;
+                double Below(int k, double w) => (w - surfAtBottom[k]) * outSign > -minBelow ? surfAtBottom[k] - minBelow * outSign : w;
                 double BottomW(int k) => inner == null ? ringW[k] - shape.JambDepth * outSign : Below(k, -shape.JambDepth * outSign);
                 // a frame running out to an inner outline wider than the hole, under a hull that falls away (FreeIVA's
                 // hatch wider than the door, on a rounded hull), would come out through the hull: it bends at a knee
