@@ -33,6 +33,7 @@ namespace SeamlessIVA.Tests
             DeepCurveCut();
             EdgeFrame();
             EdgeUvPull();
+            LeafRimCut();
             IslandCut();
             SideOnFaces();
             LoftedFrame();
@@ -313,6 +314,60 @@ namespace SeamlessIVA.Tests
             Check(above <= -0.0005 + 0.00025, "edge frame stays under the hull (" + above + ")");
             Check(endErr < 0.0003 || ends == 0, "edge frame ends 1.5 mm under the edge's corners (" + endErr + ")");
             Check(ends > 0, "edge frame reaches the edge");
+        }
+
+        static void LeafRimCut()
+        {
+            // a flat panel, a 0.5 m door, a rim from its edge in to a 0.3 m square: the rim's back lies 2 cm in,
+            // facing in, only outside the inner square, with walls at both edges and no open edge left
+            var grid = Grid(2, 20);
+            for (int i = 0; i < grid.VertexCount; i++) grid.Uv[i] = new V2(grid.Positions[i].X, grid.Positions[i].Y);
+            var shape = Square(0.25);
+            shape.LeafBack = false;
+            shape.LeafThickness = 0.02;
+            shape.LeafRim = DoorShape.ParseOutline("-0.15,-0.15; 0.15,-0.15; 0.15,0.15; -0.15,0.15");
+            var r = HullCutter.Cut(grid, Affine.Identity, shape, CutFacing.Outward);
+            Check(r.Ok, "rim cut ok: " + r.Problem);
+            if (!r.Ok) return;
+            int backTris = 0, inside = 0;
+            var tris = r.Leaf.Submeshes[0];
+            // the front's winding (towards its outside, -z), from a triangle of the leaf's front in its middle
+            double frontSign = 0;
+            for (int t = 0; t + 2 < tris.Count && frontSign == 0; t += 3)
+            {
+                V3 a = r.Leaf.Positions[tris[t]], b = r.Leaf.Positions[tris[t + 1]], c = r.Leaf.Positions[tris[t + 2]];
+                if (Math.Abs(a.Z) + Math.Abs(b.Z) + Math.Abs(c.Z) < 1e-9 && Math.Abs(a.X) < 0.1 && Math.Abs(a.Y) < 0.1)
+                    frontSign = Math.Sign(V3.Cross(b - a, c - a).Z);
+            }
+            Check(frontSign != 0, "rim test: front found");
+            for (int t = 0; t + 2 < tris.Count; t += 3)
+            {
+                V3 a = r.Leaf.Positions[tris[t]], b = r.Leaf.Positions[tris[t + 1]], c = r.Leaf.Positions[tris[t + 2]];
+                if (Math.Abs(a.Z - 0.02) > 1e-9 || Math.Abs(b.Z - 0.02) > 1e-9 || Math.Abs(c.Z - 0.02) > 1e-9) continue;
+                if (V3.Cross(b - a, c - a).Length < 1e-12) continue;   // a sliver from the clipping: no area
+                backTris++;
+                var mid = (a + b + c) * (1.0 / 3);
+                if (Math.Abs(mid.X) < 0.15 - 1e-6 && Math.Abs(mid.Y) < 0.15 - 1e-6) inside++;
+                // wound the other way from the front: it faces in
+                if (Math.Sign(V3.Cross(b - a, c - a).Z) != -frontSign) { Check(false, "rim back faces in: " + a + " " + b + " " + c); return; }
+            }
+            Check(backTris > 0 && inside == 0, "rim back only between the cut and its edge (" + backTris + ", " + inside + " inside)");
+            // every edge of the leaf's rim and walls is shared (nothing open to see through), other than the front's
+            var count = new Dictionary<(long, long), int>();
+            long K(V3 p) => (long)Math.Round(p.X * 1e5) * 1000003L + (long)Math.Round(p.Y * 1e5) * 7919L + (long)Math.Round(p.Z * 1e5);
+            for (int t = 0; t + 2 < tris.Count; t += 3)
+                for (int e = 0; e < 3; e++)
+                {
+                    long ka = K(r.Leaf.Positions[tris[t + e]]), kb = K(r.Leaf.Positions[tris[t + (e + 1) % 3]]);
+                    if (ka == kb) continue;   // a sliver's zero-length edge
+                    var key = ka < kb ? (ka, kb) : (kb, ka);
+                    count[key] = count.TryGetValue(key, out var n) ? n + 1 : 1;
+                }
+            // every edge is shared: the front's and the back's open edges are the walls' (the walls are two-sided,
+            // so theirs are shared too)
+            int open = 0;
+            foreach (var kv in count) if (kv.Value == 1) open++;
+            Check(open == 0, "rim closed: " + open + " open edges");
         }
 
         static void IslandCut()

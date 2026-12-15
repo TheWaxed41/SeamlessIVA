@@ -200,6 +200,11 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   interior sills stand through the shut canopy but close the gap round it when open. `carveOutline` (a list, or
   `outline` for the door's own, ignoring `jambInner`'s fan, which reaches the frame's deepest point) and
   `carveDepth` set what is carved, straight in from the hull.
+- **A rim on a leaf's inside.** `leafRim` (u, v points, star-shaped from the outline's middle) gives the leaf a
+  back face only between its cut and that edge: its own front, clipped, moved `leafThickness` in and turned to
+  face in, so it carries the front's texture. Walls close both its edges. `leafRimAxis` (x, y, z, dx, dy, dz)
+  moves it towards an axis, by the same share of each point's distance, instead of along the surface's normals.
+  The Mk1 Inline canopy has one, its band seen from inside.
 - **Doors cut on a painted edge.** `edgeUvPull` (metres) makes each side of the cut take its texture that far
   from the line, so a cut along a painted edge doesn't bleed. `leafPlainAt` gives the leaf's own edge its own look.
   `paintFill` / `paintFillLike` / `paintFillLighter` paint areas a colour taken from the hull, only over

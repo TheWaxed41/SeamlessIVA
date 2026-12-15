@@ -1,5 +1,17 @@
 # SeamlessIVA changelog
 
+## 0.2.20
+
+- Mk1 Inline Cockpit, canopy: a dark rim on its inside, matching the band on its outside, so it's no longer
+  see-through all round. The glass inside the rim stays see-through.
+  - The rim is the canopy's own band, from the cut in to the band's raised lip, 2 cm thick, with walls on both
+    of its edges.
+- New door keys:
+  - `leafRim` (u, v points): the inner edge of a rim on the leaf's inside, in place of the plain edge.
+  - `leafRimAxis` (a point and a direction): moves the rim towards that axis instead of along the surface's
+    normals, which can't open cracks.
+- Building against a KSP install whose game assemblies need netstandard.dll (KSP Retooled) works.
+
 ## 0.2.19
 
 - Mk1 Inline Cockpit, canopy: cut along its painted dark edge, so no white edge is left on the canopy.

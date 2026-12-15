@@ -156,6 +156,14 @@ namespace SeamlessIVA.Core
             if ((s = get("plainAt")) != null) sh.PlainAt = DoorShape.ParseV2(s);
             if ((s = get("leafPlainAt")) != null) sh.LeafPlainAt = DoorShape.ParseV2(s);
             sh.EdgeUvPull = Num(get, "edgeUvPull", sh.EdgeUvPull);
+            if ((s = get("leafRim")) != null) sh.LeafRim = DoorShape.ParseOutline(s);
+            if ((s = get("leafRimAxis")) != null)
+            {
+                var n = Numbers.Parse(s);
+                if (n.Length != 6) throw new FormatException("leafRimAxis is a point and a direction, x, y, z, dx, dy, dz: '" + s + "'");
+                sh.LeafRimAxisPoint = new V3(n[0], n[1], n[2]);
+                sh.LeafRimAxisDir = new V3(n[3], n[4], n[5]);
+            }
 
             c.Paint = PaintSpec.Read(get);
             if ((s = get("ivaClear")) != null) c.IvaClear = List(s);

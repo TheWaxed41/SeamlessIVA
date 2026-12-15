@@ -614,7 +614,8 @@ namespace SeamlessIVA.Core
                         AddTri(leaf, plainSubmesh, a, b, c, pa, pb, pc, backNormal);
                     }
                 }
-                for (int k = 0; k < ringN; k++)
+                bool rim = shape.LeafRim != null && shape.LeafRim.Count >= 3 && mesh.Uv != null && LeafRim();
+                for (int k = 0; k < ringN && !rim; k++)
                 {
                     int k1 = (k + 1) % ringN;
                     V3 f0 = shape.ToPart(ring[k].X, ring[k].Y, ringW[k]);
@@ -622,6 +623,127 @@ namespace SeamlessIVA.Core
                     V3 n0 = -InwardAt(k), n1 = -InwardAt(k1);
                     Quad(leaf, plainSubmesh, f0, f1, f1 + back, f0 + back, n0, n1, (n0 + n1) * 0.5);
                 }
+            }
+
+            // ---- a rim on the leaf's inside (LeafRim: the inner edge, u, v, star-shaped from the outline's middle):
+            // the leaf's own front, clipped to between the cut and that edge, moved LeafThickness in along its
+            // normals and turned to face in (so it has the front's texture exactly: a painted band is often several
+            // uv islands), with walls on both its edges, seen from either side. In place of the plain edge. ----
+            bool LeafRim()
+            {
+                var rim = shape.LeafRim;
+                int rn = rim.Count;
+                double th = shape.LeafThickness;
+                // the region outside the edge, as convex wedges from the middle out past each of its segments
+                var pieces = new List<List<V2>>();
+                for (int i = 0; i < rn; i++)
+                {
+                    V2 p0 = rim[i], p1 = rim[(i + 1) % rn];
+                    var q = new List<V2> { p0, centre + (p0 - centre) * 20, centre + (p1 - centre) * 20, p1 };
+                    double area = 0;
+                    for (int j = 0; j < 4; j++) area += V2.Cross(q[j], q[(j + 1) % 4]);
+                    if (Math.Abs(area) < 1e-12) continue;
+                    if (area < 0) q.Reverse();
+                    pieces.Add(q);
+                }
+                int vStart = leaf.VertexCount;
+                var newTris = new List<(int sub, int from)>();
+                for (int s = 0; s < leaf.Submeshes.Count; s++)
+                {
+                    var tris = leaf.Submeshes[s];
+                    int count = tris.Count, from = count;
+                    for (int t = 0; t + 2 < count; t += 3)
+                    {
+                        int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                        if (a >= vStart || b >= vStart || c >= vStart) continue;
+                        var poly = new List<PolyVert>();
+                        int vi = 0;
+                        foreach (int x in new[] { a, b, c })
+                        {
+                            shape.ToDoor(meshToPart.Point(leaf.Positions[x]), out double pu, out double pv, out double pw);
+                            poly.Add(new PolyVert { Bary = new V3(vi == 0 ? 1 : 0, vi == 1 ? 1 : 0, vi == 2 ? 1 : 0), U = pu, V = pv, W = pw });
+                            vi++;
+                        }
+                        foreach (var piece in pieces)
+                        {
+                            var r = poly;
+                            for (int e = 0; e < 4 && r.Count >= 3; e++) r = Clip(r, piece[e], piece[(e + 1) % 4], keepLeft: true);
+                            if (r.Count >= 3 && Area(r) > 1e-12) Emit(leaf, leaf, a, b, c, r, s, reuse: false);
+                        }
+                    }
+                    newTris.Add((s, from));
+                }
+                if (leaf.VertexCount == vStart) return false;
+                // moved in along the surface's normal, the same for all the copies of a point (a crease in the
+                // surface has a vertex for each side, with its own normal: moved apart, they would open a crack).
+                // The normal is sampled from the hull at the point, so copies the weld misses still agree.
+                long Key(V3 p) => ((long)Math.Round(p.X * 1e6) * 73856093L) ^ ((long)Math.Round(p.Y * 1e6) * 19349663L) ^ ((long)Math.Round(p.Z * 1e6) * 83492791L);
+                int nNew = leaf.VertexCount - vStart;
+                var front = new V3[nNew];
+                var keys = new long[nNew];
+                var sum = new Dictionary<long, V3>();
+                for (int i = 0; i < nNew; i++)
+                {
+                    front[i] = meshToPart.Point(leaf.Positions[vStart + i]);
+                    keys[i] = Key(front[i]);
+                    // the surface's normal at the point, as the mesh's (the same for every copy of the point)
+                    shape.ToDoor(front[i], out double pu, out double pv, out _);
+                    V3 n = leaf.Normals != null ? meshToPart.Normal(leaf.Normals[vStart + i]).Normalized(faceDir) : faceDir;
+                    if (mesh.Normals != null && Sample(pu, pv, out _, out int[] st, out V3 sb))
+                        n = meshToPart.Normal(mesh.Normals[st[0]] * sb.X + mesh.Normals[st[1]] * sb.Y + mesh.Normals[st[2]] * sb.Z).Normalized(faceDir);
+                    sum[keys[i]] = sum.TryGetValue(keys[i], out var had) ? had + n : n;
+                }
+                // or (LeafRimAxis) towards an axis, by the same share of each point's distance from it: a linear
+                // map, so no crack opens where a triangle's corner lies on another's edge
+                bool toAxis = shape.LeafRimAxisDir.HasValue;
+                V3 ax = shape.LeafRimAxisPoint, ad = toAxis ? shape.LeafRimAxisDir.Value.Normalized(new V3(0, 1, 0)) : default(V3);
+                V3 Perp(V3 p) { var d = p - ax; return d - ad * V3.Dot(d, ad); }
+                double share = 0;
+                if (toAxis)
+                {
+                    double r = 0;
+                    for (int i = 0; i < nNew; i++) r += Perp(front[i]).Length;
+                    share = th / Math.Max(1e-6, r / nNew);
+                }
+                V3 Back(V3 p, V3 n) => toAxis ? p - Perp(p) * share : p - n * th;
+                var back = new V3[nNew];
+                for (int i = 0; i < nNew; i++)
+                {
+                    V3 n = sum[keys[i]].Normalized(faceDir);
+                    back[i] = Back(front[i], n);
+                    leaf.Positions[vStart + i] = partToMesh.Point(back[i]);
+                    if (leaf.Normals != null)
+                        leaf.Normals[vStart + i] = partToMesh.Normal(-meshToPart.Normal(leaf.Normals[vStart + i])).Normalized();
+                }
+                // turned to face in; and the edges only one of its triangles has (the cut and the inner edge)
+                var edges = new Dictionary<(long, long), (int count, int a, int b)>();
+                void Edge(int a, int b)
+                {
+                    long ka = keys[a - vStart], kb = keys[b - vStart];
+                    var key = ka < kb ? (ka, kb) : (kb, ka);
+                    edges[key] = edges.TryGetValue(key, out var e) ? (e.count + 1, e.a, e.b) : (1, a, b);
+                }
+                foreach (var (sub, from) in newTris)
+                {
+                    var tris = leaf.Submeshes[sub];
+                    for (int t = from; t + 2 < tris.Count; t += 3)
+                    {
+                        int x = tris[t + 1]; tris[t + 1] = tris[t + 2]; tris[t + 2] = x;
+                        Edge(tris[t], tris[t + 1]); Edge(tris[t + 1], tris[t + 2]); Edge(tris[t + 2], tris[t]);
+                    }
+                }
+                // walls along them, from the surface to the rim's back, seen from either side
+                foreach (var e in edges.Values)
+                {
+                    if (e.count != 1) continue;
+                    int a = e.a - vStart, b = e.b - vStart;
+                    if ((front[a] - front[b]).Length < 1e-6) continue;
+                    V3 side = V3.Cross(front[b] - front[a], back[a] - front[a]);
+                    if (side.Length < 1e-12) continue;
+                    Quad(leaf, plainSubmesh, front[a], front[b], back[b], back[a], side, side, side);
+                    Quad(leaf, plainSubmesh, front[a], front[b], back[b], back[a], -side, -side, -side);
+                }
+                return true;
             }
 
             addPlug?.Invoke();

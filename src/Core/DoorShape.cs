@@ -70,6 +70,13 @@ namespace SeamlessIVA.Core
         public V2? LeafPlainAt;
         /// <summary>How far (metres) the texture is pulled away from the cut on each side (0 = not).</summary>
         public double EdgeUvPull;
+        /// <summary>The inner edge of a rim on the leaf's inside (u, v; star-shaped from the outline's middle), in
+        /// place of the plain edge; null = none.</summary>
+        public List<V2> LeafRim;
+        /// <summary>The rim is moved towards this axis (part coordinates), each point by the same share of its
+        /// distance from it (LeafThickness on average), instead of along the surface's normal; null = normal.</summary>
+        public V3 LeafRimAxisPoint;
+        public V3? LeafRimAxisDir;
 
         public V3 N => Normal.Normalized(new V3(0, 0, -1));
 
