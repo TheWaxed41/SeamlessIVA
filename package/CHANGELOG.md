@@ -1,5 +1,12 @@
 # SeamlessIVA changelog
 
+## 0.2.22
+
+- Mk2 Crew Cabin, top hatch: FreeIVA's hatch inside sits just under the hull again, and is half as thick.
+  - 0.2.21's resize had sunk it 9 cm, so its connecting tube hung below the cabin ceiling. That was the odd white
+    funnel around the hatch inside, and it made the hatch look oversized when open.
+  - The door frame now runs straight down to the ceiling, in place of the flare traced from the old, larger hatch.
+
 ## 0.2.21
 
 - Mk2 Cockpit, Mk2 Inline Cockpit, Mk2 Crew Cabin: FreeIVA's hatches inside are resized and moved so each one is
