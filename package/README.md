@@ -1,4 +1,4 @@
-# SeamlessIVA 0.2.20
+# SeamlessIVA 0.2.21
 
 An add-on for **FreeIVA**: the hatches painted on crewed parts become working doors you can open, see through and
 see into. (Coming next: walking in and out through them without the jump between IVA and EVA.)

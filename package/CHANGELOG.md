@@ -1,5 +1,16 @@
 # SeamlessIVA changelog
 
+## 0.2.21
+
+- Mk2 Cockpit, Mk2 Inline Cockpit, Mk2 Crew Cabin: FreeIVA's hatches inside are resized and moved so each one is
+  exactly its outside door's size and place. Before, they were up to 16 cm wider (the Crew Cabin's side hatch) or
+  5 cm off (the Mk2 Cockpit's side hatch).
+- Mk2 Cockpit, side hatch: its frame runs back to FreeIVA's hatch, which sits tilted in the hull (5 cm deep at its
+  hinge side, 11 cm at its handle side). This closes the gap that showed past the hatch's handle side.
+- End hatches of all three: a ring, coloured like the hatch's frame, fills between the resized frame and the end
+  wall's opening, which was cut for the old size.
+- Mk2 Crew Cabin, end hatches: the frame runs 3 mm deeper, so it no longer flickers against FreeIVA's frame.
+
 ## 0.2.20
 
 - Mk1 Inline Cockpit, canopy: a dark rim on its inside, matching the band on its outside, so it's no longer

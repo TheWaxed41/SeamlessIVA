@@ -188,9 +188,9 @@ Blender 4.5 with the io_object_mu add-on is needed for the pictures (`blender` o
   from a wall's uvs, was removed in 0.2.15: the uvs came out scrambled in game.)
 - **Inside hatches fitted to the doors** by ModuleManager patches to the interior (`@INTERNAL[...]
   { @PROP[hatch] { @position, @scale } }`, in the part's door cfg), when FreeIVA's hatch is not the painted door's
-  size or place (Mk1 Cockpit). The leaf's door-plane extent is fitted to the outline per axis; a `jambInner`
+  size or place (Mk1 Cockpit; Mk2 Cockpit, Mk2 Inline, Mk2 Crew Cabin in 0.2.21). The leaf's door-plane extent is fitted to the outline per axis; a `jambInner`
   traced from the prop's frame is scaled with it. The preview's `ivaprops` reads this repo's `configs/` too.
-  Where the interior's opening for the hatch was cut for its old size (Mk1 Inline's end walls), `ivaRingInner`,
+  Where the interior's opening for the hatch was cut for its old size (Mk1 Inline's and the Mk2 parts' end walls), `ivaRingInner`,
   `ivaRingOuter`, `ivaRingLike = mesh` add a flat ring between the two outlines in the door's plane, parented to the
   interior (`Core/IvaRing.cs`, `ModuleSeamlessDoor.AddRing`): each vertex copies the uv and cabin-side depth of the
   nearest vertex of the named mesh nearest the door (the hatch frame), tucked 4 mm under it and 1 mm behind, so it
